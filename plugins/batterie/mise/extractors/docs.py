@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
+from extractors.doc_code_blocks import group_code_blocks
 from models import DocData, DocTab
 
 
@@ -222,17 +223,20 @@ def _to_roman(n: int, lowercase: bool = True) -> str:
 _CHECKBOX_MARKER_RE = re.compile(r"^\s*[-*]\s+\[( |x|X)\]\s")
 
 
-def is_checkbox_list(list_def: dict[str, Any]) -> bool:
-    """True if any nesting level of a list definition is a checkbox glyph.
+def _is_checkbox_level(level: dict[str, Any]) -> bool:
+    """Checkbox glyph: UNSPECIFIED type, no glyphSymbol, and a glyphFormat ('%0').
 
-    Checkbox lists use glyphType GLYPH_TYPE_UNSPECIFIED with no glyphSymbol;
-    ordinary bullets carry a glyphSymbol. Used by the adapter to decide whether
-    a markdown export is worth fetching at all.
+    Ordinary bullets carry a glyphSymbol. Drive's HTML import mints <ul>/<ol> as
+    UNSPECIFIED, no symbol, NO glyphFormat, rendered as plain bullets/numbers:
+    glyphFormat tells them apart (measured 28 Nov 2026, mise-en-space-sikoho).
     """
-    for level in list_def.get("listProperties", {}).get("nestingLevels", []):
-        if level.get("glyphType") == "GLYPH_TYPE_UNSPECIFIED" and not level.get("glyphSymbol"):
-            return True
-    return False
+    return (level.get("glyphType") == "GLYPH_TYPE_UNSPECIFIED"
+            and not level.get("glyphSymbol") and bool(level.get("glyphFormat")))
+
+
+def is_checkbox_list(list_def: dict[str, Any]) -> bool:
+    """True if any nesting level is a checkbox glyph; the adapter's gate for the export fetch."""
+    return any(map(_is_checkbox_level, list_def.get("listProperties", {}).get("nestingLevels", [])))
 
 
 def _paragraph_is_checkbox(paragraph: dict[str, Any], lists: dict[str, Any]) -> bool:
@@ -243,10 +247,7 @@ def _paragraph_is_checkbox(paragraph: dict[str, Any], lists: dict[str, Any]) -> 
     list_def = lists.get(bullet.get("listId", ""), {})
     level = bullet.get("nestingLevel", 0)
     levels = list_def.get("listProperties", {}).get("nestingLevels", [])
-    if level < len(levels):
-        lvl = levels[level]
-        return lvl.get("glyphType") == "GLYPH_TYPE_UNSPECIFIED" and not lvl.get("glyphSymbol")
-    return False
+    return level < len(levels) and _is_checkbox_level(levels[level])
 
 
 def parse_checkbox_markers(markdown: str) -> list[bool]:
@@ -436,7 +437,7 @@ def _extract_text_from_elements(
     prev_list_id = None
     prev_nesting_level = -1
 
-    for element in elements:
+    for element in group_code_blocks(elements):  # native code blocks → one fence (mise-en-space-vivupi)
         if "paragraph" in element:
             paragraph = element["paragraph"]
             para_text, prev_list_id, prev_nesting_level = _extract_paragraph(
@@ -466,15 +467,14 @@ def _extract_text_from_elements(
             )
             text_parts.append(table_text)
 
+        elif "codeBlock" in element:
+            text_parts.append(element["codeBlock"])
+
         elif "tableOfContents" in element:
-            toc = element["tableOfContents"]
-            toc_content = toc.get("content", [])
-            text_parts.append(
-                _extract_text_from_elements(
-                    toc_content, footnotes, collected_footnotes, lists, list_counters,
-                    inline_objects, unknown_elements, missing_objects,
-                )
-            )
+            toc_content = element["tableOfContents"].get("content", [])
+            text_parts.append(_extract_text_from_elements(
+                toc_content, footnotes, collected_footnotes, lists, list_counters,
+                inline_objects, unknown_elements, missing_objects))
 
         elif "sectionBreak" in element:
             text_parts.append("\n---\n")

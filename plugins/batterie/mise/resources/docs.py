@@ -360,7 +360,7 @@ Fetch content to filesystem. Writes to `.mise/` in current directory.
 | `tabs` | list[str] | Tab names to fetch from a spreadsheet (default: all tabs) |
 | `suggestions` | str | Google Docs suggested-edit view: `accepted` (default), `original`, `markup` |
 | `recursive` | bool | Folder IDs only: full indented tree, depth 5 (default: immediate listing) |
-| `raw` | bool | With `attachment=`: also deposit the untouched original bytes (PDF/Office originals are otherwise converted and discarded) |
+| `raw` | bool | Also deposit the untouched original bytes: a Gmail attachment's (with `attachment=`) or a non-native Drive file's (an unextractable Drive binary deposits its bytes instead of refusing; Google-native files warn, having none) |
 | `thumbnails` | bool | Default True. False skips PDF page and Slides thumbnail rendering — much faster and lighter for text-only use (154s → 59s on a 256-page PDF) |
 | `crops` | bool | Default True. False also skips PDF embedded-graphic crop extraction and its content.md `exhibit:` anchors — the other text-only lever (10-PDF corpus walk 325s → 32s, measured 2026-08-24). Extracted text is identical either way |
 

@@ -37,3 +37,23 @@ def warn_folder_ignored(
     if warnings:
         result.cues.setdefault("warnings", []).extend(warnings)
     return result
+
+
+def warn_root_landing(result: DoResult | dict[str, Any], folder_id: str | None) -> DoResult | dict[str, Any]:
+    """Say loudly when a create landed loose in My Drive root (mise-en-space-vivilu).
+
+    The 17 Aug 2026 census found 210 loose files in My Drive root, a visible
+    slice of them agent probe docs, while every one of those creates had
+    returned a quiet cues.folder 'My Drive'. A named flag and an instruction
+    are what get a session to file or trash what it made before it closes.
+    """
+    if not isinstance(result, DoResult) or folder_id:
+        return result
+    result.cues["root_landing"] = True
+    result.cues.setdefault("warnings", []).append(
+        f"'{result.title}' landed loose in My Drive root (no folder_id), where "
+        f"nothing sweeps it. If it was a probe or scratch file, do(trash, "
+        f"file_id='{result.file_id}') before you finish; otherwise do(move, "
+        f"file_id='{result.file_id}', folder_id=…) it into a folder."
+    )
+    return result

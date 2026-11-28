@@ -52,7 +52,7 @@ def parse_chip_refs(content: str) -> tuple[str, list[ChipRef]]:
     Fenced code blocks are skipped: an @url line inside a fence is literal
     content the author marked as code (e.g. documenting this very syntax),
     and transforming it would be accept-and-transform. Fence detection is
-    convert_fenced_blocks' own regex and close rule (CommonMark: an unclosed
+    markdown_import's fence regex and close rule (CommonMark: an unclosed
     fence runs to end of input), so the two passes cannot disagree about
     what is code.
     """

@@ -63,8 +63,13 @@ def extract_video_content(
         lines.append("*AI summary unavailable — no access to this video.*")
         lines.append("")
     else:
-        lines.append("*No AI summary available.*")
+        lines.append("*No AI summary available.* That says nothing about what the video holds.")
         lines.append("")
+        lines.append(
+            "_To see inside it: fetch again with raw=True for the original bytes, then "
+            "sample frames with `ffmpeg -ss <seconds> -i <file> -frames:v 1 f.jpg` "
+            "and Read each jpg._"
+        )
         if not cdp_available:
             lines.append(
                 "_Tip: Run `chrome-debug` to enable AI summaries for videos._"

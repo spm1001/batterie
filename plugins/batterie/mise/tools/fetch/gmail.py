@@ -33,6 +33,7 @@ from .gmail_attachments import (
     skipped_office_hint,
 )
 from .gmail_exfil import _match_exfil_for_message
+from .gmail_scheduled import add_scheduled_send_cues
 from .gmail_participants import participants_with_placement
 
 
@@ -164,14 +165,14 @@ def fetch_gmail(thread_id: str, base_path: Path | None = None) -> FetchResult:
         message_ids = [msg.message_id for msg in thread_data.messages]
         exfiltrated = lookup_exfiltrated(message_ids)
 
-        for msg in thread_data.messages:
+        for msg_index, msg in enumerate(thread_data.messages, 1):
             # Match ALL attachments for this message to exfil'd Drive files at once.
             # Consumed-pool approach prevents one Drive file matching multiple attachments.
             exfil_files = exfiltrated.get(msg.message_id, [])
             exfil_matches = _match_exfil_for_message(msg.attachments, exfil_files)
 
             for att in msg.attachments:
-                all_attachments.append(attachment_info(att))
+                all_attachments.append(attachment_info(att, sender=msg.from_address, message_index=msg_index))
 
                 # Resolve Outlook-style octet-stream mis-tagging by filename
                 # extension; dispatch on the resolved MIME, keep att.mime_type
@@ -362,6 +363,7 @@ def fetch_gmail(thread_id: str, base_path: Path | None = None) -> FetchResult:
         if unread_count:
             cues["unread_messages"] = unread_count
         cues |= hidden_attachment_cues(thread_data)
+        add_scheduled_send_cues(cues, thread_data.messages)  # mise-en-space-redoha
         notable_labels = all_label_ids & {"STARRED", "IMPORTANT"}
         if notable_labels:
             cues["notable_labels"] = sorted(notable_labels)

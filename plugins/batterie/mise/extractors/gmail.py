@@ -286,7 +286,9 @@ def _format_artifacts_summary(message: EmailMessage) -> str:
 
     # Attachments
     if message.attachments:
-        att_lines = ["**Attachments:**"]
+        # Named by sender: the body above may quote another sender's text, so
+        # "this section" does not say whose the part is (mise-en-space-juduve).
+        att_lines = [f"**Attachments** (sent with this message by {message.from_address}):"]
         for att in message.attachments:
             size_kb = att.size / 1024
             if size_kb >= 1024:

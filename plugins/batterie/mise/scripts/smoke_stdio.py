@@ -34,9 +34,10 @@ REPO = Path(__file__).resolve().parent.parent
 # The ids are the real ones from docs/2026-08-01-usage-review.md.
 CASES = [
     (
-        "draft id (was a bare 404, the abandoned-retry case)",
+        "draft id (was a bare 404, the abandoned-retry case; resolved via "
+        "drafts.get since mise-en-space-redoha, so a dead one says so)",
         "r8287431168042343092",
-        ["draft", "404 forever"],
+        ["no longer exists", "scheduled"],
     ),
     (
         "chat VIEW link (names no space) — still refused with teaching; Chat "

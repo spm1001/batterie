@@ -228,10 +228,10 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
     Pass base_path=cwd. Use attachment= for specific Gmail attachments (Office/PDF/image).
     recursive=True on folders for full tree; tabs= for specific spreadsheet tabs.
     Docs with suggested edits: suggestions='accepted' (default, applied) | 'original' | 'markup'.
-    raw=True with attachment= also deposits the untouched original bytes — PDFs and Office
-    files are otherwise converted and the original discarded, so the document itself was
-    unreachable. Pairs with do(create, doc_type='file', file_path=...) to put a Gmail-only
-    attachment into Drive. thumbnails=False skips page/slide thumbnail rendering;
+    raw=True also deposits the untouched original bytes: a Gmail attachment's (with
+    attachment=) or a Drive file's — an unextractable Drive binary (.sav, .zip, video)
+    deposits its bytes instead of refusing. Pairs with do(create, doc_type='file',
+    file_path=...) to put a Gmail-only attachment into Drive. thumbnails=False skips page/slide thumbnail rendering;
     crops=False skips PDF embedded-graphic crop extraction (+ its content.md
     anchors) — the two levers for fast text-only corpus walks.
     """
@@ -247,11 +247,6 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
     if raw:
         call_params["raw"] = True
     call_params.update({k: False for k, v in (("thumbnails", thumbnails), ("crops", crops)) if not v})
-
-    if raw and not attachment:
-        return {"error": True, "kind": "invalid_input",
-                "message": "raw=True only applies with attachment= — it deposits that "
-                           "attachment's original bytes alongside its extraction."}
 
     if _REMOTE_MODE:
         # Remote returns content inline in JSON; raw bytes can't be text-encoded,

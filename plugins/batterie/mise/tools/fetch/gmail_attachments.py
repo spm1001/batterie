@@ -340,10 +340,21 @@ def _with_duplicate(entry: dict[str, Any], att: Any) -> dict[str, Any]:
     return entry
 
 
-def attachment_info(att: Any) -> dict[str, Any]:
-    """One entry of a thread fetch's metadata.attachments, with the ref to fetch it by."""
-    return _with_duplicate({"filename": att.filename, "fetch_as": att.ref or att.filename,
-                            "mime_type": att.mime_type, "size": att.size}, att)
+def attachment_info(att: Any, *, sender: str | None = None, message_index: int | None = None) -> dict[str, Any]:
+    """One entry of a thread fetch's metadata.attachments, with the ref to fetch it by.
+
+    `from` and `message_index` (1-based, content.md's message order) say who
+    sent the part: a thread-level list could not, and on 3 Sep 2026 a zip
+    named like ITV's own file turned out to have come from the other side
+    (mise-en-space-juduve).
+    """
+    entry: dict[str, Any] = {"filename": att.filename, "fetch_as": att.ref or att.filename,
+                             "mime_type": att.mime_type, "size": att.size}
+    if sender is not None:
+        entry["from"] = sender
+    if message_index is not None:
+        entry["message_index"] = message_index
+    return _with_duplicate(entry, att)
 
 
 def hidden_attachment_cues(thread_data: Any) -> dict[str, Any]:

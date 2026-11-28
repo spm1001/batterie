@@ -18,6 +18,7 @@ from typing import Any
 
 from adapters.drive import get_file_metadata
 from models import MiseError
+from tools.folder_cues import warn_root_landing
 from tools.confirm_gate import gate_asked, gate_outcome
 from tools.do_descriptions import DO_DESCRIPTION_FULL, DO_DESCRIPTION_REMOTE  # noqa: F401 — server.py imports them from here
 from token_store import ambient_mode
@@ -237,11 +238,11 @@ PARAM_HINTS: dict[str, str] = {
 # Dispatch table for do() operations.
 # Each handler receives the full params dict and handles its own validation.
 DISPATCH: dict[str, Any] = {
-    "create": lambda p: do_create(
+    "create": lambda p: warn_root_landing(do_create(
         content=p["content"], title=p["title"], doc_type=p["doc_type"],
         folder_id=p["folder_id"], source=p["source"], base_path=p["base_path"],
         file_path=p.get("file_path"), page_setup=p.get("page_setup"),
-    ),
+    ), p["folder_id"]),
     "copy": lambda p: do_copy(
         file_id=p["file_id"], folder_id=p["folder_id"], title=p["title"],
     ),

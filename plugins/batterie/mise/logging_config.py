@@ -104,6 +104,17 @@ def log_mcp_call(
 ) -> None:
     """Write a structured JSONL record for an MCP tool call.
 
+    This log, not the session transcript, is where a mise refusal is counted.
+    mise returns refusals IN-BAND, as an ordinary tool result whose JSON
+    carries "error": true and a teaching message; MCP isError is never set
+    (decided 2026-08-24, mise-en-space-huwubi: the dict is for the calling
+    model, and the harness has nothing better to do with it). So a transcript
+    shows is_error:false on a refusal: 2 is_error in 1,543 transcript calls
+    against 57 real refusals here, 4 Jul-16 Aug 2026 (mise-en-space-pevabi).
+    To count failures from transcripts, read the result text for
+    '"error": true'. Here, read ok:false, after filtering the unit-suite
+    noise rows from before 2026-09-23 (CLAUDE.md, Call Log).
+
     Args:
         tool: "search", "fetch", or "do"
         params: Meaningful parameters (pre-filtered by caller)

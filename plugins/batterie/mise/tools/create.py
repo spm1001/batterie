@@ -24,7 +24,6 @@ from adapters.drive import GOOGLE_DOC_MIME, GOOGLE_SHEET_MIME, GOOGLE_FOLDER_MIM
 from tools.sheet_create import finish_multi_tab_sheet
 from tools.sheet_format import apply_create_look
 from extractors.sheets import csv_text_to_values, strip_sheet_header
-from markdown_import import convert_fenced_blocks
 from models import DoResult, MiseError, ErrorKind
 from retry import with_retry
 from workspace import enrich_manifest
@@ -581,8 +580,6 @@ def _create_doc(
     """
     client = get_sync_client()
 
-    content = convert_fenced_blocks(content)
-
     file_metadata = _mise_file_metadata(title, mime_type=GOOGLE_DOC_MIME, folder_id=folder_id)
 
     logger.info("create doc: title=%r folder=%s content_len=%d", title, folder_id, len(content))
@@ -763,28 +760,10 @@ def _share_publicly(file_id: str) -> str:
     return result.get("id", "anyoneWithLink")
 
 
-def _revoke_public(file_id: str, permission_id: str) -> None:
-    """Revoke a specific permission from a Drive file."""
-    client = get_sync_client()
+def _best_effort_delete(path: str) -> None:
+    """DELETE a temp image ('<id>') or its grant ('<id>/permissions/<pid>'); cleanup never fails a create."""
     try:
-        client.request(
-            "DELETE",
-            f"{_DRIVE_API}/{file_id}/permissions/{permission_id}",
-            params={"supportsAllDrives": "true"},
-        )
-    except Exception:
-        pass  # Best-effort cleanup
-
-
-def _delete_temp_file(file_id: str) -> None:
-    """Delete a temporary Drive file."""
-    client = get_sync_client()
-    try:
-        client.request(
-            "DELETE",
-            f"{_DRIVE_API}/{file_id}",
-            params={"supportsAllDrives": "true"},
-        )
+        get_sync_client().request("DELETE", f"{_DRIVE_API}/{path}", params={"supportsAllDrives": "true"})
     except Exception:
         pass  # Best-effort cleanup
 
@@ -806,11 +785,26 @@ def _embed_images_in_doc(
 
     if not refs:
         return {}
+    embedded: set[str] = set()
+
+    def _finish(result: dict[str, Any]) -> dict[str, Any]:
+        # Any image that did not land gets its literal ![alt](path) back, never
+        # a 〔MISE_IMG_n〕 sentinel (seen live on ITV, 6 Nov 2026, mise-en-space-sikoho).
+        missed = [(r.placeholder, r.alt if r.path.startswith("data:") else f"![{r.alt}]({r.path})")  # not megabytes of base64
+                  for r in refs if r.placeholder not in embedded]
+        if missed:
+            restore_placeholders(doc_id, missed)
+        if errors:
+            result["image_errors"] = errors
+        return result
 
     # Phase 1: Prepare images — resolve paths, read bytes, resize
     prepared: list[tuple[_ImageRef, bytes, str]] = []  # (ref, bytes, mime_type)
     errors: list[str] = []
     for ref in refs:
+        if ref.path.startswith("data:"):  # was read as a path: Errno 36, the whole base64 echoed (6 Nov 2026)
+            errors.append("A data: URI image isn't embedded by the markdown route; put it in an .html file and create from file_path= (Drive's HTML import keeps it).")
+            continue
         resolved = _resolve_image_path(ref.path, base_path)
         if not resolved:
             errors.append(f"Image not found: {ref.path}")
@@ -840,21 +834,22 @@ def _embed_images_in_doc(
             errors.append(f"Image processing failed for {ref.path}: {e}")
 
     if not prepared:
-        return {"image_errors": errors} if errors else {}
+        return _finish({})
 
     # Phase 2: Upload images to Drive and share publicly
     uploaded: list[tuple[_ImageRef, str, str]] = []  # (ref, drive_file_id, permission_id)
     for ref, image_bytes, mime_type in prepared:
+        file_id = None
         try:
-            filename = Path(ref.path).name
-            file_id = _upload_temp_image(image_bytes, filename, mime_type)
-            perm_id = _share_publicly(file_id)
-            uploaded.append((ref, file_id, perm_id))
+            file_id = _upload_temp_image(image_bytes, Path(ref.path).name, mime_type)
+            uploaded.append((ref, file_id, _share_publicly(file_id)))
         except Exception as e:
+            if file_id:  # uploaded but not shareable (ITV 400s the anyone grant): don't strand it
+                _best_effort_delete(file_id)
             errors.append(f"Upload failed for {ref.path}: {e}")
 
     if not uploaded:
-        return {"image_errors": errors} if errors else {}
+        return _finish({})
 
     # Phase 3: Find placeholder indices in the created doc
     placeholders = [ref.placeholder for ref, _, _ in uploaded]
@@ -895,16 +890,13 @@ def _embed_images_in_doc(
                 f"https://docs.googleapis.com/v1/documents/{doc_id}:batchUpdate",
                 json_body={"requests": batch_requests},
             )
+            embedded.update(r.placeholder for r, _, _ in uploaded if r.placeholder in indices)
         except Exception as e:
             errors.append(f"Docs batchUpdate failed: {e}")
-            restore_placeholders(doc_id, [(r.placeholder, f"![{r.alt}]({r.path})") for r, _, _ in uploaded])
 
     # Phase 5: Revoke permissions and delete temp files
     for _, file_id, perm_id in uploaded:
-        _revoke_public(file_id, perm_id)
-        _delete_temp_file(file_id)
+        _best_effort_delete(f"{file_id}/permissions/{perm_id}")
+        _best_effort_delete(file_id)
 
-    result: dict[str, Any] = {"images_embedded": len(requests)}
-    if errors:
-        result["image_errors"] = errors
-    return result
+    return _finish({"images_embedded": len(embedded)})

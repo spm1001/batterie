@@ -48,9 +48,7 @@ module exists to prevent.
 
 ``\\r\\n`` and ``\\t``/``\\v`` are deliberately NOT touched. Line-ending
 normalisation is ordinary markdown behaviour and cueing it would be noise;
-``\\v`` in particular must keep flowing through untouched, because
-``markdown_import.convert_fenced_blocks`` relies on Docs importing
-backslash hard breaks AS ``\\v`` inside code paragraphs.
+``\\v`` is how Docs carries a hard line break, so it must flow through.
 """
 
 from __future__ import annotations

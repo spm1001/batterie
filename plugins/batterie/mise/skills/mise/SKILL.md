@@ -91,6 +91,7 @@ The fetch response includes a `cues` block with decision-tree signals — check 
 10. For Gmail: `cues.people` places every own-domain participant from the staff directory (role, department, manager), and `cues.people_relations` names reporting lines across the thread — including the user's own ("Pat Example is Sam Example's manager" on a thread from their boss). Read it before drafting a reply: who outranks whom changes the register. An address absent from `people` is external or directory-opted-out (`people_note` says so) — never report it as a failed lookup, with one exception:
     `cues.people_unavailable`, which can also appear on search results, means some colleagues are unknown rather than external: either the directory refused this token (most often one minted before the directory scope was added), or a lookup failed just now and mise will ask again shortly. For a refusal, tell the user placement is off and pass on the fix the cue names (`setup_oauth` with `force=True`). Either way, when drafting, treat those colleagues as unplaced rather than as strangers.
 11. **Values printed inside chart images are in NO text extraction** — a census of real corporate PDFs measured ~3% of values as vision-only (chart data labels, watermark badges). PDF deposits extract embedded graphics as `crop_*.png` files, each announced by an eye-level anchor in content.md at its page (`<!-- exhibit: crop_p008_i012.png | page 8 | … -->`); thumbnailed slides carry the same anchor naming `slide_NN.png`. `grep 'exhibit:' content.md` lists every graphic. If the question hangs on a chart's numbers, Read the named crop (or the page/slide thumbnail for full-page graphics) before concluding the value is absent. Full contract: `references/deposit-structure.md`.
+12. If `cues.possible_secrets` is present, the content file looks like it holds a credential (an activation token, an API key, a private key). It names the kinds and line numbers, never the value. The deposit is now a cleartext copy of that secret in the working tree: use it if the task needs it, never quote it into the conversation, and `rm -r` the deposit folder (the warning names it) before you finish.
 
 `manifest.json` is still on disk for scripts/jq, but `cues` surfaces the actionable signals so you don't need to read it separately.
 
@@ -131,8 +132,19 @@ do(operation="create", doc_type="file", file_path=f"{r['path']}/report.pdf",
 ```
 
 That two-step is the whole gather-scattered-artefacts-into-one-folder workflow; pair it with
-`do(operation="copy")` for the things already in Drive. `raw=` needs `attachment=` and isn't
-available in remote mode (binary can't ride back inline).
+`do(operation="copy")` for the things already in Drive. `raw=` isn't available in remote mode
+(binary can't ride back inline).
+
+**`raw=True` works on Drive files too.** A Drive binary mise can't extract (an SPSS `.sav`, a
+zip, a notebook) deposits its original bytes instead of refusing as `unsupported_type`; a PDF,
+`.docx` or video gets its original beside the extraction (`cues.raw_file`). Google-native Docs,
+Sheets and Slides have no original bytes, so raw= is ignored there with a warning.
+
+**A Drive video is metadata-only unless an AI summary is available** — `has_summary: false`
+means mise couldn't summarise it, not that there's nothing in it. To see what's on screen:
+`fetch(video_id, raw=True)`, then `ffmpeg -ss <seconds> -i <file> -frames:v 1 f.jpg` per frame
+and Read the jpgs. Five to eight frames across the relevant minute is plenty; when a pointer says
+"the logic at the end", sample the end first.
 
 ### Pass the WHOLE URL — don't extract the ID first
 
@@ -527,6 +539,8 @@ fetch("spaces/AAAA…/threads/…", base_path="...")
 | Editing a markdown/JSON/SVG file in Drive | Any edit operation (auto-routes to Drive Files API) |
 
 **Binary files** (images, PDFs, etc.) reject text operations (`prepend`/`append`/`replace_text`) with a clear error. `overwrite` works on binary files (full byte replacement).
+
+**A chart or picture in a Doc.** `create` with `doc_type='doc'` embeds `![alt](local.png)` by sharing a temporary copy publicly for a few seconds. **On the ITV Workspace that share is refused**, so `cues.image_errors` says `Upload failed …` and the markdown stays as literal text (the temp copy is deleted). The route that works there is Drive's HTML import: turn the markdown into an HTML fragment (`pandoc note.md -t html5`, not `--standalone`, whose `<style>` block lands in the Doc as visible CSS), swap each `<img src>` for a `data:image/png;base64,…` URI, and `create`/`overwrite` with `file_path='x.html'`. Lists come through as ordinary bullets and numbers.
 
 **Editing a Form:** `overwrite` on a form takes the same YAML/JSON spec as `create` — fetch the form first (`structure.json` shows current state), tweak the spec (e.g. add one option to a checkbox question), and overwrite. It replaces ALL questions wholesale; if the form already has responses, edit in the Forms UI instead.
 

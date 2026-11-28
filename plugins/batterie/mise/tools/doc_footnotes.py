@@ -61,9 +61,9 @@ def _mask_code(content: str) -> str:
     """Blank fenced blocks and inline code spans, preserving every offset.
 
     Replacement is same-length spaces, so regex spans on the masked text
-    map 1:1 onto the original. Fence detection reuses convert_fenced_blocks'
+    map 1:1 onto the original. Fence detection reuses markdown_import's
     own open/close rules (CommonMark: an unclosed fence runs to the end),
-    so this pass cannot disagree with the import rewrite about what is code.
+    so this pass and the chip pass agree on what is code.
     """
     out_lines: list[str] = []
     in_block = False

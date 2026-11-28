@@ -89,7 +89,7 @@ def _get_dest_meta(destination_folder_id: str) -> dict[str, Any]:
     client = get_sync_client()
     dest_meta = client.get_json(
         f"{_DRIVE_API}/{destination_folder_id}",
-        params={"fields": "mimeType,name", "supportsAllDrives": "true"},
+        params={"fields": "mimeType,name,driveId", "supportsAllDrives": "true"},
     )
     if dest_meta.get("mimeType") != "application/vnd.google-apps.folder":
         dest_name = dest_meta.get("name", destination_folder_id)
@@ -158,7 +158,10 @@ def _move_file(
     """
     dest_meta, current_parents = _read_move_state(file_id, destination_folder_id, dest_meta)
     origin = [p for p in current_parents if p != destination_folder_id]
-    updated = _patch_parents(file_id, destination_folder_id, origin)
+    try:
+        updated = _patch_parents(file_id, destination_folder_id, origin)
+    except MiseError as e:
+        raise _folder_into_shared_drive(e, file_id, dest_meta) or e
 
     cues: dict[str, Any] = {
         "destination_folder": dest_meta.get("name", destination_folder_id),
@@ -179,6 +182,25 @@ def _move_file(
     )
 
 
+def _folder_into_shared_drive(e: MiseError, file_id: str, dest_meta: dict[str, Any]) -> MiseError | None:
+    """Drive's bare 403 for a My Drive FOLDER moved into a Shared Drive, with the recipe that works.
+
+    Translated after Google refuses, not pre-empted, so the day Drive allows
+    it this stops firing by itself (mise-en-space-vogoro, 11 Sep 2026).
+    """
+    source = dest_meta.get("_source", {})
+    if (e.kind is not ErrorKind.PERMISSION_DENIED or "shared drive" not in e.message.lower() or not dest_meta.get("driveId")
+            or source.get("mimeType") != "application/vnd.google-apps.folder" or source.get("driveId")):
+        return None
+    dest = dest_meta.get("name", "the destination")
+    return MiseError(ErrorKind.PERMISSION_DENIED, (
+        f"Drive won't move a My Drive folder ('{source.get('name', file_id)}') into a Shared Drive "
+        f"('{dest}'). The recipe that works: do(operation='create', doc_type='folder', title=…, "
+        f"folder_id=<the Shared Drive folder>) to rebuild the folder there, then do(operation='move', "
+        f"file_id=[…its files…], folder_id=<the new folder>), one level at a time; files move fine. "
+        f"(Google said: {e.message})"))
+
+
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
 def _read_move_state(
     file_id: str, destination_folder_id: str, dest_meta: dict[str, Any] | None,
@@ -188,10 +210,10 @@ def _read_move_state(
         dest_meta = _get_dest_meta(destination_folder_id)
     current = get_sync_client().get_json(
         f"{_DRIVE_API}/{file_id}",
-        params={"fields": "id,name,parents,webViewLink", "supportsAllDrives": "true"},
+        params={"fields": "id,name,parents,webViewLink,mimeType,driveId", "supportsAllDrives": "true"},
     )
     parents: list[str] = current.get("parents", [])
-    return dest_meta, parents
+    return dest_meta | {"_source": current}, parents
 
 
 # Idempotent: the parents to remove are fixed before the first attempt, so a

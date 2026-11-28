@@ -10,11 +10,13 @@ from adapters.gmail_browser import resolve_gmail_url_via_browser
 from adapters.gmail_ids import get_thread_id_for_draft, get_thread_id_for_rfc822_message_id
 from extractors.gmail import format_message_day
 from models import MiseError, ErrorKind, FetchResult, FetchError
-from validation import extract_drive_file_id, extract_gmail_draft_id, extract_gmail_id, extract_gmail_permmsgid, extract_gmail_url_context, extract_rfc822_message_id, is_gmail_api_id, is_self_sent_gmail_url, GMAIL_WEB_ID_PREFIXES, detect_fetch_input_problem, diagnose_fetch_404
+from validation import extract_drive_file_id, extract_gmail_draft_id, extract_gmail_id, extract_gmail_permmsgid, extract_gmail_url_context, extract_rfc822_message_id, is_gmail_api_id, is_self_sent_gmail_url, GMAIL_DRAFT_ID_PATTERN, GMAIL_WEB_ID_PREFIXES, detect_fetch_input_problem, diagnose_fetch_404
 
 from .decorations import UrlDecorations, apply_url_decorations, parse_drive_url_decorations
 from .gmail import fetch_gmail, fetch_attachment
 from .drive import fetch_drive
+from .drive_raw import apply_raw
+from .secret_cues import add_secret_cues
 from .chat import fetch_chat
 from validation import parse_chat_reference
 
@@ -108,8 +110,9 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
         file_id: Drive file ID or Gmail thread ID
         base_path: Base directory for deposits (defaults to cwd)
         attachment: Specific attachment filename to extract from Gmail thread
-        raw: With attachment=, also deposit the untouched original bytes (PDFs and
-            Office files are otherwise converted and the original discarded)
+        raw: Also deposit the untouched original bytes — a Gmail attachment's
+            (with attachment=) or a non-native Drive file's; an unextractable
+            Drive binary deposits its bytes alone instead of refusing
         recursive: For folder fetches, traverse subfolders recursively
         suggestions: For Google Docs with suggested edits — 'accepted'
             (default: suggestions applied), 'original' (suggestions ignored),
@@ -131,8 +134,8 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
         # routes before the Gmail pre-flight that would refuse a #chat URL.
         chat_ref = parse_chat_reference(file_id)
         if chat_ref is not None:
-            if attachment:
-                return FetchError(kind="invalid_input", message="attachment= works with Gmail threads only; Chat attachments are listed in the chat deposit")
+            if attachment or raw:
+                return FetchError(kind="invalid_input", message="attachment= and raw= work with Gmail threads and Drive files only; Chat attachments are listed in the chat deposit")
             with _deposit_lock(chat_ref.name):
                 return fetch_chat(chat_ref, base_path=base_path)
         # Pre-flight: catch the two input shapes agents reliably get wrong (a 12-char
@@ -147,7 +150,11 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
         # until mise-jujoti it refused to read that very URL. A draft lives in
         # its own id space, but its thread is one drafts.get away — resolve,
         # fetch the thread (Gmail renders the draft in place there), disclose.
-        draft_id = extract_gmail_draft_id(file_id)
+        # A BARE draft id takes the same resolve-first route (mise-en-space-redoha):
+        # it used to 404 into a shape-matched hint prescribing do(draft) whether or
+        # not the draft still existed.
+        bare = file_id.strip()
+        draft_id = extract_gmail_draft_id(file_id) or (bare if GMAIL_DRAFT_ID_PATTERN.match(bare) else None)
         if draft_id:
             try:
                 thread_id = get_thread_id_for_draft(draft_id)
@@ -157,15 +164,17 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
                         kind=e.kind.value,
                         message=(
                             f"Draft '{draft_id}' no longer exists — drafts "
-                            f"disappear when sent or discarded, so this link has "
-                            f"expired. If it was sent, find the conversation "
-                            f"with search('to:… subject:…')."
+                            f"disappear when sent, discarded or scheduled (a "
+                            f"scheduled send leaves Drafts and waits in "
+                            f"in:scheduled), so this draft link or id has expired. Find the "
+                            f"conversation with search('to:… subject:…'), or "
+                            f"search('in:scheduled') for one still queued."
                         ),
                     )
                 raise
             source, normalized_id = "gmail", thread_id
             resolution_note = (
-                f"This URL is a Gmail DRAFT link. mise resolved draft "
+                f"This is a Gmail DRAFT link or id. mise resolved draft "
                 f"'{draft_id}' to the thread holding it ('{thread_id}') via "
                 f"drafts.get and fetched that thread. To edit the draft itself, "
                 f"use do(replace_text, file_id='{draft_id}', find=…, content=…) "
@@ -245,6 +254,14 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
                 kind="invalid_input",
                 message="attachment parameter only works with Gmail thread/message IDs",
             )
+        if raw and not attachment and source == "gmail":
+            return FetchError(
+                kind="invalid_input",
+                message=(
+                    "raw=True on a Gmail thread needs attachment= naming the part — "
+                    "it deposits that attachment's original bytes beside its extraction."
+                ),
+            )
         with _deposit_lock(normalized_id):
             if attachment:
                 result = fetch_attachment(normalized_id, attachment, base_path=base_path, raw=raw, thumbnails=thumbnails)
@@ -252,6 +269,8 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
                 result = fetch_gmail(normalized_id, base_path=base_path)
             else:
                 result = fetch_drive(normalized_id, base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
+                if raw:  # the original bytes too, or instead of an unsupported_type refusal (mise-en-space-lasali)
+                    result = apply_raw(normalized_id, result, base_path)
 
         # Disclose any resolution (draft→thread, Message-ID→thread, or
         # browser-resolved a-family URL) as a cue — resolve-and-cue, never
@@ -282,6 +301,8 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
         # deposit-driven, so a decorated and a bare fetch deposit identically.
         if decorations and isinstance(result, FetchResult):
             apply_url_decorations(result, decorations)
+        if isinstance(result, FetchResult):  # a credential now on disk is said out loud (mise-en-space-ruvibu)
+            add_secret_cues(result)
         return result
 
     except MiseError as e:

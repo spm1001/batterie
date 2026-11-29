@@ -113,7 +113,7 @@ passe run tests/checkout-flow.passe
 **Never generate 120-token inline one-liners.** Use heredoc for 5+ verbs.
 
 **Global flags** (apply to any subcommand):
-- `--cdp <url>` — CDP endpoint (overrides `PASSE_CDP` env, default `http://localhost:9222`)
+- `--cdp <url>` — CDP endpoint (overrides `PASSE_CDP` env; with neither, this user's port in `/etc/atelier/browser-slots`, else `http://localhost:9222`)
 - `--user-agent <ua|desktop>` — UA override on every tab passe creates (`PASSE_USER_AGENT` env too). `desktop` = the browser's own UA with `HeadlessChrome` → `Chrome`. Chrome path only; the HTTP fast path keeps its own UA. A `--device` preset applied afterwards sets its own UA (passe-cucucu).
 - `--device <name>` — device emulation preset applied before script
 - `--dpr <n>` — override device pixel ratio (e.g. `1` for smaller screenshots)
@@ -328,7 +328,7 @@ The daemon (`log_daemon.py`) runs as a detached process with its own WebSocket t
 
 ### Environment variables
 
-- `PASSE_CDP` — CDP endpoint URL (default `http://localhost:9222`)
+- `PASSE_CDP` — CDP endpoint URL (default: this user's port in `/etc/atelier/browser-slots`, the slot map MIT machines publish, else `http://localhost:9222`)
 - `PASSE_SCREENSHOT_FAST` — set to any value to default all screenshots to `--fast` (JPEG q70, viewport-only). Override per-screenshot with `--no-fast` when full-page PNG fidelity is needed.
 - `PASSE_HINTS` — set to `0` to suppress all stderr hints. Also available as `--quiet` / `-q` flag on `passe run`.
 

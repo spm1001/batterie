@@ -1,16 +1,11 @@
 ---
 name: transcripts
 description: >
-  MANDATORY gate BEFORE running jq on any .jsonl under ~/.claude/ or reading past CC sessions.
-  Invoke FIRST when introspecting conversations, searching session history, parsing transcripts,
-  or building tools that read ~/.claude/projects/ data. Provides the CC JSONL schema reference
-  and `deglacer` CLI tool, plus the cross-session search routing — prevents the
-  54-attempt fumble pattern where Claudes guess
-  at field names. Triggers on 'what happened last session', 'find when we discussed',
-  'parse session', 'read conversation', 'session history', 'token usage', 'deglacer',
-  'resume a teleport session', 'translate a session id',
-  "this session isn't in the --resume list".
-  Do NOT use for git history (use git log) or your own current-session context. (user)
+  Reads past Claude Code sessions with the `deglacer` CLI and the JSONL schema — required
+  BEFORE running jq on any .jsonl under ~/.claude/ or searching session history. Triggers
+  on 'what happened last session', 'find when we discussed', 'parse session', 'token
+  usage', 'resume a teleport session', 'not in the --resume list'. Not for git history.
+  (user)
 allowed-tools: [Bash, Read, Grep, Glob]
 ---
 

@@ -1,6 +1,10 @@
 ---
 name: skill-forge
-description: Orchestrates all skill development — required before writing or editing any SKILL.md file. Unified 6-step workflow with automated validation, CSO scoring, register checks, and subagent testing. Triggers on 'create skill', 'new skill', 'validate skill', 'check skill quality', 'improve skill discovery', 'check this skill', 'write SKILL.md', 'edit SKILL.md', 'update skill description', 'can I share this', 'scan for sharing'. (user)
+description: >
+  Orchestrates skill development — required before writing or editing any SKILL.md. Lints
+  structure, scores the description, checks register and tests with a subagent. Triggers
+  on 'create skill', 'new skill', 'edit SKILL.md', 'update skill description', 'check
+  skill quality', 'can I share this'. (user)
 allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, Agent, AskUserQuestion]
 ---
 
@@ -127,6 +131,8 @@ description: [See CSO Patterns below]
 
 **The description determines discovery.** Pattern: `[ACTION VERB] + [LIFECYCLE CONTEXT] + [METHOD/VALUE PREVIEW]`
 
+**Keep it to 350 characters or fewer, because every installed skill shares one budget.** Claude Code lists every skill's name and description in context each turn, capped at 1% of the context window (30,000 characters on a 1M-token model; `skillListingBudgetFraction`). Over the cap it keeps every name but drops the descriptions of the least-used skills first, and a skill listed by name alone can't be found from a person's words. So a description carries what the skill does, when to load it, one clause of value and three to five trigger phrases a person would type. The method's steps belong in the body, not in brackets here; a scope boundary only where two skills really collide; no history or old names. Measured 29 Nov 2026 on a home with the MIT kit, batterie and sameer-kit: 74 skills, 43,558 characters against the 30,000 cap, 25 skills listed bare.
+
 **Best: Clear lifecycle positioning with specific context**
 ```yaml
 description: Orchestrates skill development — required before writing or editing any SKILL.md file. Unified 6-step workflow with automated validation, CSO scoring, and subagent testing.
@@ -200,6 +206,7 @@ Creates `.skill` file (zip format) for distribution.
 - [ ] Name is gerund/capability form
 - [ ] Description is third-person ("Orchestrates", not "Use")
 - [ ] Description includes trigger AND method AND timing
+- [ ] Description is 350 characters or fewer (the shared listing budget, under CSO Patterns)
 - [ ] Description ends with `(user)` tag for user-defined skills
 - [ ] References one level deep from SKILL.md
 - [ ] YAML frontmatter has name and description only

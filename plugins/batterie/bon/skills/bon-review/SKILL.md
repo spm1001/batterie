@@ -1,6 +1,10 @@
 ---
 name: bon-review
-description: "Orchestrates the bon review, the estate stocktake — load FIRST, before reviewing bons across repos. A 5-phase workflow (survey, verify, summarize, act, snapshot) that maps every board into the shape of the estate, its opportunities and breakages: jobs-grouped headlines first, subagents verify briefs against code, and nothing closes without approval. Invoke on '/bon-review', 'bon review', 'review my bons', 'stocktake', 'shape of the estate', 'what needs closing', 'queue reconciliation'. Requires the open skill (bon's CLI conventions) loaded first."
+description: >
+  Orchestrates the bon review, a stocktake across every repo's board — load FIRST, before
+  reviewing bons across repos. Survey, verify briefs against code, summarise, act with
+  approval, snapshot. Triggers on '/bon-review', 'review my bons', 'stocktake', 'what
+  needs closing'. Load the open skill first.
 allowed-tools:
   - "Bash(bon:*)"
   - "Bash(uv:*)"

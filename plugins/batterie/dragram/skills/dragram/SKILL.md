@@ -1,6 +1,10 @@
 ---
 name: dragram
-description: Sets up and runs the dragram drag-to-edit diagram workbench — load BEFORE building a data-flow or box-and-arrow diagram a person will want to rearrange by hand, or when someone asks to edit, move boxes in, or comment on a dragram .html diagram. Four steps (copy the kit into the diagram's folder, serve it, the person drags in the browser while positions save to the file, Claude reads the file and checks it with shot.py) ensure the human and Claude edit one file instead of trading screenshots. Triggers on 'diagram I can drag', 'data flow diagram', 'DFD', 'move the boxes', 'dragram', 'rearrange this diagram'. For a one-off static chart or SVG, use the diagram skill instead.
+description: >
+  Sets up the dragram drag-to-edit diagram workbench — load BEFORE building a data-flow or
+  box-and-arrow diagram a person will want to rearrange by hand, or editing a dragram
+  .html. Human and Claude edit one file. Triggers on 'diagram I can drag', 'data flow
+  diagram', 'DFD', 'move the boxes'. Static charts: diagram.
 ---
 
 # dragram — diagrams the person drags and Claude reads

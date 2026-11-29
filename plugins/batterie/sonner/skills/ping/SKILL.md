@@ -1,6 +1,10 @@
 ---
 name: ping
-description: Orchestrates messages between Claude Code sessions, and starting a Claude in a named repo on this host or another — load BEFORE any SendMessage, ListAgents or sonner call, and when a peer message arrives. A doorbell-not-payload protocol (three message shapes, a wake-or-file test, the two mechanics that bite) that ensures a ring lands where you meant and prevents the silent drop of repeated text. Triggers on 'message the other session', 'start a Claude in that repo', 'spawn a session on tube', 'get a Claude going on this', 'sonner', 'SendMessage', 'cross-session'. Not sonnette. (user)
+description: >
+  Orchestrates messages between Claude Code sessions and starting a Claude in a named repo
+  — load BEFORE any SendMessage, ListAgents or sonner call, and when a peer message
+  arrives. Triggers on 'message the other session', 'start a Claude in that repo', 'spawn
+  a session on tube', 'sonner', 'cross-session'. (user)
 ---
 
 # Peer messaging

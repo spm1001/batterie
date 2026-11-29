@@ -232,7 +232,14 @@ def check_description(frontmatter: dict) -> list[Check]:
         checks.append(Check(
             name="description_length",
             passed=False,
-            message=f"Description too short ({len(desc)} chars, aim for 100-500)",
+            message=f"Description too short ({len(desc)} chars, aim for 150-350)",
+            severity="warning"
+        ))
+    elif len(desc) > 400:
+        checks.append(Check(
+            name="description_length",
+            passed=False,
+            message=f"Description long ({len(desc)} chars, aim for 350 or under: every skill shares one listing budget)",
             severity="warning"
         ))
     else:

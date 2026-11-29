@@ -164,7 +164,7 @@ description: Invoke FIRST when encountering bugs, before proposing fixes...
 | Method preview | 0-15 | Named pattern, numbered steps, value statement |
 | Specificity | 0-20 | Start at 20, deduct for vague language |
 | Action verbs | 0-10 | Third-person opener, strong verbs |
-| Length | 0-10 | 100-500 chars optimal |
+| Length | 0-10 | 150-350 chars optimal; every skill shares one listing budget (see SKILL.md) |
 
 **Grades:**
 - A (90+): Excellent discovery

@@ -33,7 +33,7 @@ MARK = {"ok": "✅", "fail": "❌", "warn": "⚠️", "probe": "\U0001f50d"}
 
 
 def resolve(arg: str) -> Path:
-    """Accept a full filename or a fuzzy fragment (e.g. 'example' or 'scenario-1')."""
+    """Accept a full filename or a fuzzy fragment (e.g. 'example' or 'two-lenses')."""
     p = BASE / arg
     if p.is_file():
         return p

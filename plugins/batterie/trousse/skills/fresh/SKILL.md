@@ -2,12 +2,10 @@
 name: fresh
 allowed-tools: [Bash, Read, Write]
 description: >
-  Spawns an isolated Claude with no CLAUDE.md, no skills, no hooks, no plugin
-  context — only training weights and built-in skills. INVOKE BEFORE running
-  evals, design research, cold critique, baseline comparisons, or testing
-  plugin installs as a fresh user would experience them. Triggers on 'blank
-  slate claude', 'fresh claude', 'isolated claude', 'naive claude', 'test
-  plugin install', 'out of box claude', 'ardoise'. (user)
+  Spawns an isolated Claude with no CLAUDE.md, skills, hooks or plugins — invoke BEFORE
+  running evals, cold critique or baseline comparisons, or testing a plugin install as a
+  new user would. Triggers on 'fresh claude', 'blank slate claude', 'isolated claude',
+  'test plugin install', 'ardoise'. (user)
 ---
 
 # Ardoise

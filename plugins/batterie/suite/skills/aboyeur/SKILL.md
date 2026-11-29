@@ -1,6 +1,11 @@
 ---
 name: aboyeur
-description: "Orchestrates the front door of the working day — required FIRST in an interactive session launched outside any project or repo (~, ~/projects, ~/repos), and whenever /open is typed there. A 6-step workflow (name the chat, read the ask, menu on a bare start, route, launch, keep the day's list), plus closing off a batch of unclosed sessions on request, ensures questions are answered from what the front door holds while anything that needs a document read in full or an artefact written runs in a worker chat, one-offs included, its destination said first and every relayed claim checked. Triggers on a bare first message there, '/open' outside a project or repo, 'aboyeur', 'showrunner', 'what's on today', 'dispatch this', 'close those off', 'clear the unclosed sessions'. In a project or repo folder, /open is batterie:open's ritual instead."
+description: >
+  Runs the front door of the working day — required FIRST in an interactive session
+  launched outside any project or repo (~, ~/projects, ~/repos), and on /open there.
+  Answers from what it holds; launches everything else into a worker chat with a brief.
+  Triggers on a bare first message there, 'what's on today', 'dispatch this', 'clear the
+  unclosed sessions'. In a repo, /open is batterie:open.
 ---
 
 # Aboyeur

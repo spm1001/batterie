@@ -1,6 +1,10 @@
 ---
 name: open
-description: "Activate at session start when .bon/ exists AND before any bon CLI command. Handles session orientation (process contributions, present hierarchy, pick direction), structures draw-down workflow (bon show → bon work → bon step), and covers roaming (orienting against a named repo from a session launched elsewhere) and topic opens (finding where a subject lives, then orienting there). Triggers on: session start with .bon/, /open, '/open REPO' (a path or repo name), '/open on X', 'read up on X', 'pick up the thread on X', /bon, 'bon init', 'bon new', 'bon list', 'bon done', 'what can I work on', 'next action', 'desired outcome', 'file this for later', 'track this work', 'work on that repo from here', or when .bon/ directory exists."
+description: >
+  Opens a session on a bon board — at session start when .bon/ exists, and before any bon
+  CLI command. Orients, shows the outcomes and draws down the next action; also roams to a
+  named repo or topic. Triggers on '/open', '/open REPO', 'pick up the thread on X', 'what
+  can I work on', 'next action', 'file this for later', 'track this work'.
 allowed-tools:
   - "Bash(bon:*)"
   - Read

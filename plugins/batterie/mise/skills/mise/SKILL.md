@@ -1,6 +1,10 @@
 ---
 name: mise
-description: Orchestrates content fetching via the mise MCP server's search/fetch/do tools. Load before using search/fetch/do — invoke first when you see 'search Drive', 'search Gmail', 'find docs about', 'fetch this document', 'research in Workspace', 'move this file', 'create a doc', 'triage my inbox', 'archive these', 'draft an email', 'book a meeting', 'when are they free'. Covers research loops, Gmail triage with batch ops, email drafting, calendar booking and free-slot finding, and result filtering the tools alone don't know. (user)
+description: >
+  Orchestrates Google Workspace through the mise MCP tools (search, fetch, do) — load
+  before using them. Covers Drive and Gmail research, Docs and Sheets, inbox triage, email
+  drafts, calendar booking and free slots. Triggers on 'search Drive', 'search Gmail',
+  'fetch this document', 'draft an email', 'book a meeting', 'when are they free'. (user)
 allowed-tools: [Bash, Read, "mcp__plugin_mit_mise__*", "mcp__mise__*"]
 ---
 

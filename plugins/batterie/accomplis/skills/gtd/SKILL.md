@@ -1,12 +1,10 @@
 ---
 name: gtd
 description: >
-  MANDATORY gate BEFORE any Todoist operation — orchestrates GTD semantics the CLI alone can't
-  provide (discovering each user's structure, outcome vs activity language, workspace vs personal
-  filtering, horizon alignment). Invoke FIRST for weekly review, outcome coaching, and pattern
-  detection. Triggers on 'clean up outcomes', 'team priorities', 'is this a good outcome',
-  'weekly review', 'am I overcommitting', 'check my patterns', 'should I take this on',
-  'scope creep', 'reorder my queue'. (user)
+  Orchestrates GTD on Todoist — required before any Todoist operation through `accomplis`,
+  carrying what the CLI can't: each person's structure, outcome vs activity language,
+  workspace vs personal. Triggers on 'weekly review', 'is this a good outcome', 'clean up
+  outcomes', 'am I overcommitting', 'reorder my queue'. (user)
 allowed-tools: ["Bash(accomplis:*)", Read, AskUserQuestion]
 ---
 

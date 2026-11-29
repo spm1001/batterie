@@ -139,7 +139,9 @@ def score_trigger_phrases(desc: str) -> ScoreComponent:
     suggestions = []
 
     # Find phrases in single quotes
-    single_quoted = re.findall(r"'([^']+)'", desc)
+    # A quote opens only where no letter precedes it and closes only where none
+    # follows, so the apostrophe in "MIT's" or "what's" doesn't pair with a quote.
+    single_quoted = re.findall(r"(?<!\w)'(.+?)'(?!\w)", desc)
     # Find phrases in double quotes (but not YAML strings)
     double_quoted = re.findall(r'"([^"]+)"', desc)
 
@@ -357,25 +359,32 @@ def score_length(desc: str) -> ScoreComponent:
     details = []
     suggestions = []
 
+    # Every installed skill's description shares one listing budget (1% of the
+    # context window); past it, Claude Code drops the least-used skills'
+    # descriptions. So the band rewards short: what, when, value, 3-5 triggers.
     if length < 50:
         score = 2
         details.append(f"Too short ({length} chars)")
-        suggestions.append("Expand to 100-500 characters with triggers and method preview")
+        suggestions.append("Expand to 150-350 characters: what, when, one clause of value, 3-5 triggers")
     elif length < 100:
         score = 5
         details.append(f"Short ({length} chars)")
-        suggestions.append("Consider adding more trigger phrases or method details")
-    elif length <= 500:
+        suggestions.append("Consider adding trigger phrases or the timing condition")
+    elif length <= 350:
         score = 10
         details.append(f"Good length ({length} chars)")
-    elif length <= 800:
-        score = 7
+    elif length <= 500:
+        score = 6
         details.append(f"Long ({length} chars)")
-        suggestions.append("Consider trimming - focus on most important triggers")
-    else:
-        score = 4
+        suggestions.append("Trim to 350 or under: the listing budget is shared by every installed skill")
+    elif length <= 800:
+        score = 3
         details.append(f"Too long ({length} chars)")
-        suggestions.append("Trim to under 500 chars - prioritize timing gates and triggers")
+        suggestions.append("Trim to 350 or under: move the method's steps into the body, keep 3-5 triggers")
+    else:
+        score = 1
+        details.append(f"Far too long ({length} chars)")
+        suggestions.append("Trim to 350 or under: past the listing budget, long descriptions cost other skills theirs")
 
     return ScoreComponent(
         name="length",

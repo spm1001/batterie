@@ -2,18 +2,10 @@
 name: browse
 allowed-tools: ["Bash(passe:*)", Read]
 description: >
-  Orchestrates browser automation — read pages, take screenshots, fill
-  forms, capture network traffic, and verify deployments via Chrome CDP.
-  MANDATORY BEFORE any `passe` command — 12-recipe cookbook covering
-  scout-then-act pattern, verb conventions, and common pitfalls that
-  prevent malformed scripts.
-  Triggers on 'passe run', 'automate the browser', 'screenshot a page',
-  'scrape this page', 'fetch this page', 'open this URL in Chrome',
-  'what does this page look like on mobile', 'fill out this form',
-  'capture network requests', 'reverse-engineer API', 'check if this
-  page has', 'verify deployment', 'dismiss cookie banner',
-  'monitor network traffic', 'log into this site', 'the page needs a
-  sign-in', 'passe or the Chrome extension'. (user)
+  Orchestrates browser automation with `passe` over Chrome CDP — read pages, take
+  screenshots (desktop or mobile), fill forms, capture network traffic — required BEFORE
+  any `passe` command. Triggers on 'screenshot a page', 'what does this page look like on
+  mobile', 'fetch this page', 'fill out this form', 'log into this site'. (user)
 ---
 
 # Passe Cookbook

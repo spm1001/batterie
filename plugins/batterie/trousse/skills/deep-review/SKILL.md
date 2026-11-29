@@ -1,13 +1,10 @@
 ---
 name: deep-review
 description: >
-  Orchestrates a three-lens code review — invoke before shipping substantial work, and after
-  it is done but before /close. One fresh reviewer holds three lenses: Mnemosyne (memory — what the
-  change broke that used to work), Metis (craft — clarity, idiom, fragility, debt), Prometheus
-  (foresight — vision, extensibility), then a synthesis that ensures findings become a critical
-  path, not three reports.
-  Triggers on /deep-review, 'review this code', 'what did I miss', 'before I ship this',
-  'check for regressions'. (user)
+  Orchestrates a three-lens code review by one fresh reviewer (what broke, craft,
+  foresight) — invoke before shipping substantial work, and before /close. Turns findings
+  into a critical path. Triggers on '/deep-review', 'review this code', 'what did I miss',
+  'before I ship this', 'check for regressions'. (user)
 allowed-tools: [Read, Glob, Grep, Agent]
 ---
 

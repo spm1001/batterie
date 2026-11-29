@@ -136,6 +136,7 @@ This is the heart of /close. You're reviewing the session — what to finish now
 2. **What could we have done better?** — Better can be many things, but for us it's about being more elegant, more maintainable, more robust, more consistent and yes, more creative.
 3. **What could go wrong in future?** — Race conditions, silent failures, fragile dependencies, implicit knowledge not written down, non-obvious relationships between files
 4. **Did the ground move under the cold-start docs?** — If this session changed architecture, substrate, constraints, or a tool's command surface, CLAUDE.md was written for the world before the change. Working sessions live in understanding.md and rarely re-read CLAUDE.md, so it drifts most at exactly these boundaries. Sweep the whole file (opening description, tables, counts, anti-patterns) against current reality. A mid-session "I updated CLAUDE.md" is usually a partial fix — the paragraph you touched is right while a table three sections down still describes the old world; trust the sweep, not the memory of the edit.
+5. **What did I decide that nobody asked me to?** — Choices with a real alternative, made by default, that something else will rely on: a file layout, a name, a default value, a scope cut, one reading of an ambiguous ask. These become the handoff's "Decided without you" list (see the template).
 
 These questions work best when answered with genuine honesty — what you actually noticed, not what sounds thorough. Share your knowledge.
 
@@ -288,6 +289,9 @@ format: fond-v2
 ### Done
 - [What was accomplished, in verb form — include bon IDs when closing items]
 
+### Decided without you
+- [Choices this session made by default, without the human's ruling, that a later reader could mistake for deliberate. One plain line each, at most a handful — what was chosen, and the obvious alternative. Never omit the heading: when there were none, write "None — every choice that shapes later work came from the brief or the human."]
+
 ### Reflection
 [What worked, what didn't, process observations.
 Include anything the user added or emphasised during review.]
@@ -327,6 +331,14 @@ rather than double-filing.
 The test: would future Claudes benefit from knowing this?
 If nothing qualifies, omit this section — filler dilutes understanding.md over time.]
 ```
+
+#### Decided without you
+
+Every session makes choices nobody ruled on, and unwritten they read as deliberate: the next reader builds on them, and the clash surfaces weeks later where something built on the other choice meets them. The worked example: the kg builder wrote every note into one flat folder while the kg-index mod, built separately, expected one folder per topic; neither choice was ever put to the human, and the seam broke in November 2026 (estate audit, 22 Nov; the remedy was approved 29 Nov). Naming them at close is how the human catches the ones that matter while they are still cheap to reverse.
+
+A line belongs here when the choice had a real alternative, shapes something others will rely on (a file shape, an interface, a name, a scope cut, a reading of an ambiguous ask), and nobody with authority settled it. Keep it apart from its neighbours: **Uncertain** is "I don't know whether X is true", **Risks** is "X could go wrong", **Decided without you** is "I chose X over Y and nobody told me to". Leave out choices the brief or the human made, and implementation detail nothing else will touch. "None" is a real answer and gets written, so an empty list reads as examined rather than forgotten. A next Claude whose work builds on one of these lines treats it as a default, not a ruling, and raises it with the human first.
+
+The same list goes in your final message to the human (see "Commit and go"), because a handoff is mostly read by Claudes, and the turn-end is the thing the human actually reads.
 
 #### Candidates (candidate mode only)
 
@@ -504,6 +516,8 @@ Stage relevant files (including the handoff), commit in modular commits with des
 **Candidate mode has no commit step.** There's no writer and usually no git in the sandbox — the handoff you wrote to the mount *is* the deliverable, and a writer-bearing session sweeps and mints its candidates at the next open. Leave it uncommitted; say so, so the next full-fat session knows to look.
 
 **If the context script reported `WORKTREE_SESSION=true`:** this session's branch — commits and the handoff you just wrote — is deleted with the worktree. Push, merge, or open a PR before declaring the session closed; say what would be lost (`git log @{u}..HEAD` count) if the user wants to skip it. (Bons filed this session were committed on the worktree's branch too, so they go with it.)
+
+**End your final message with the handoff's "Decided without you" list**, copied over, in the closing block where any open questions to the human sit: the list first, then the questions. When it is empty, write the one line `Decided without you: none.` Don't fold it into the reflection table or the board-motion line, where it would be buried.
 
 Then: "Type `/exit` to close."
 

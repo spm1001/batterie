@@ -1,7 +1,7 @@
 {
   "name": "batterie",
   "displayName": "Batterie",
-  "version": "2.34.4",
+  "version": "2.34.5",
   "description": "Kitchen tools for knowledge work, in one plugin: session rituals and GTD tracking (bon), Google Workspace (mise), browser automation (passe), messaging between Claude sessions (sonner), Todoist coaching (accomplis), review and isolation tools (trousse), and keeping it all current",
   "author": {
     "name": "Sameer Modha",
@@ -39,8 +39,8 @@
     "kg_index_system_prompt": {
       "type": "boolean",
       "title": "kg-index: top index in the system prompt",
-      "description": "Turn off on a machine whose managed settings fence prompt changes from plugins (Claude Code then says the prompt.compose hook was skipped). Off, the top index arrives as a message just before the first prompt of each thread instead; topic indexes and subagents are unchanged.",
-      "default": true
+      "description": "Leave off (the default): the top index then arrives as a message just before the first prompt of each thread, which works everywhere. On puts it in the system prompt instead, but Claude Code 2.1.332's built-in security hooks pass over that (the debug log says prompt.compose was bypassed) and the map never arrives. Topic indexes and subagents are the same either way.",
+      "default": false
     }
   },
   "hooks": {

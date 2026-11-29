@@ -12,6 +12,9 @@ export type KgIndexTop = { isTaken: boolean; sections: KgIndexSection[] }
 /** The message route's top-index row: its id once appended, null before (or once forgotten). */
 export type KgIndexTopRow = { uuid: string | null }
 
+/** The system-prompt route's proof of life: whether prompt.compose ran this thread (a built-in may pass over it). */
+export type KgIndexComposed = { isComposed: boolean }
+
 /** One topic index appended to a loop: which loop, which topic, what happened. */
 export type KgIndexEntry = {
   loop: string
@@ -27,6 +30,7 @@ declare module 'claude-code' {
       kgIndexTop: Shaped<KgIndexTop>
       kgIndexEntered: Shaped<KgIndexEntry[]>
       kgIndexTopRow: Shaped<KgIndexTopRow>
+      kgIndexComposed: Shaped<KgIndexComposed>
     }
   }
 }

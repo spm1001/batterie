@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { ApiMessage, EngineInterface, Register } from 'claude-code'
 
-import type { KgIndexEntry, KgIndexSection, KgIndexTop, KgIndexTopRow } from '../types'
+import type { KgIndexComposed, KgIndexEntry, KgIndexSection, KgIndexTop, KgIndexTopRow } from '../types'
 
-// kg-index: a knowledge graph's top index rides the system prompt from the
-// thread's first request; a topic's index arrives as a new user row the first
-// time a loop reads, edits or writes a note inside that topic's folder.
+// kg-index: a knowledge graph's top index arrives as a row just before the
+// first prompt of each thread (or in the system prompt, if asked); a topic's
+// index arrives as a new user row the first time a loop reads, edits or writes
+// a note inside that topic's folder.
 //
 // OFF UNLESS CONFIGURED, AND SILENT WHEN OFF. The roots come from the plugin's
 // own setting, `kg_index_roots`, which `register` receives before any hook
@@ -21,15 +22,22 @@ import type { KgIndexEntry, KgIndexSection, KgIndexTop, KgIndexTopRow } from '..
 // or in ~/.claude/settings.json:
 //   "pluginConfigs": { "batterie@batterie": { "options": {
 //     "kg_index_roots": "~/repos/me/my-kg:~/repos/team/team-kg" } } }
+// Setting the roots is all it takes: the default route reaches Claude on every
+// machine (below).
 // Changing the setting reloads the module with the new value.
 //
-// `kg_index_system_prompt` (default true) picks how the top index travels.
-// Set it false on a machine whose managed settings fence prompt changes from
-// person-installed plugins (the atelier): there Claude Code's built-in security
-// plugin passes over a person's prompt.compose hook and says it "was skipped".
-// False registers no prompt.compose hook; the top index arrives instead as a
-// <system-reminder> row just before the first prompt of each thread, the way
-// topic indexes arrive. The security plugin passes over a person's hooks on
+// `kg_index_system_prompt` (default false) picks how the top index travels.
+// False, the default, registers no prompt.compose hook: the top index arrives
+// as a <system-reminder> row just before the first prompt of each thread, the
+// way topic indexes arrive. True puts it in the system prompt instead, but on
+// Claude Code 2.1.332 a built-in hooks module, cc-plugin-sec-default, passes
+// over a person-installed plugin's prompt.compose hook ("prompt.compose
+// bypassed by cc-plugin-sec-default (tier user)" in the debug log, "was
+// skipped" on screen), so the map never arrives. That was first seen only on
+// machines whose managed settings fence prompt changes (the atelier, 8 Nov);
+// on 29 Nov a bare home with only the roots set got no map, so the default
+// moved to the route that works everywhere (batterie-de-savoir-wunida). The
+// security plugin passes over a person's hooks on
 // prompt.compose, prompt.section, prompt.context, prompt.attachment,
 // skill.prompt, attribution.text, session.compact and settings.read, and on
 // session.append only for attachment, hook-context and compaction rows; it
@@ -64,6 +72,12 @@ const entered = atom({ plugin: 'batterie', key: 'kgIndexEntered' } as const, [] 
 // The message route's own row: its id while this process knows it.
 const topRow = atom({ plugin: 'batterie', key: 'kgIndexTopRow' } as const, { uuid: null } as KgIndexTopRow, {
   shape: 'top-row-1',
+})
+
+// The system-prompt route's proof of life. agent.spawn reads the top index
+// too, so `top` filling up does not show that the main thread's prompt got it.
+const composed = atom({ plugin: 'batterie', key: 'kgIndexComposed' } as const, { isComposed: false } as KgIndexComposed, {
+  shape: 'composed-1',
 })
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length
@@ -231,29 +245,31 @@ export const register: Register = (on, options) => {
 
   // The top index: read once per thread, kept in state, so every later compose
   // in the thread answers byte-identically (a changed section costs the cache).
-  if (options.kg_index_system_prompt !== false) {
+  const isInSystemPrompt = options.kg_index_system_prompt === true
+  if (isInSystemPrompt) {
     on('prompt.compose', async ($, e, next) => {
-      const composed = await next(e)
-      if (e.traits.includes('bare')) return composed
+      const base = await next(e)
+      if (e.traits.includes('bare')) return base
       const snapshot = await topOf($, await expandRoots($, written))
-      if (snapshot.sections.length === 0) return composed
+      if (snapshot.sections.length === 0) return base
+      if (!(await read($, composed)).isComposed) await update($, composed, () => ({ isComposed: true }))
       const ours = new Set(snapshot.sections.map(section => section.id))
       return {
         sections: [
-          ...composed.sections.filter(section => !ours.has(section.id)),
+          ...base.sections.filter(section => !ours.has(section.id)),
           ...snapshot.sections.map(section => ({ id: section.id, text: section.text, scope: 'session' as const })),
         ],
       }
     })
   }
 
-  // The message route: where the system prompt is fenced, the top index rides
-  // a row of its own, appended just before the prompt that starts a thread, so
+  // The message route (the default): the top index rides a row of its own,
+  // appended just before the prompt that starts a thread, so
   // the model reads it with the person's first words. Checked against the
   // conversation itself each time the person submits at an idle prompt: that
   // covers a fresh thread, a resumed one (the row is already there), and a
   // compaction or /clear (the row is gone, and so is every topic row).
-  if (options.kg_index_system_prompt === false) {
+  if (!isInSystemPrompt) {
     on('prompt.submit', async ($, e, next) => {
       // Folded into a running turn: a row here could land between a tool call
       // and its result. The thread's first prompt is never one of these.
@@ -349,11 +365,13 @@ export const register: Register = (on, options) => {
     const list = await read($, entered)
     const lines = [
       `Roots: ${(await expandRoots($, written)).join(', ')}`,
-      ...(options.kg_index_system_prompt === false
+      ...(!isInSystemPrompt
         ? [
-            `Top index: sent as a message, not in the system prompt (kg_index_system_prompt is false); in this conversation now: ${(await holdsTopRow($)) ? 'yes' : 'no, it comes with the next prompt'}`,
+            `Top index: sent as a message, not in the system prompt (kg_index_system_prompt is off, the default); in this conversation now: ${(await holdsTopRow($)) ? 'yes' : 'no, it comes with the next prompt'}`,
           ]
-        : []),
+        : [
+            `Top index: in the system prompt (kg_index_system_prompt is on); composed into it this thread: ${(await read($, composed)).isComposed ? 'yes' : 'no. If a reply has already come back, Claude Code passed over the hook and the main thread has no map: turn kg_index_system_prompt off'}`,
+          ]),
       ...(!snapshot.isTaken
         ? ['Top index: not read yet in this thread']
         : snapshot.sections.length === 0
@@ -365,8 +383,10 @@ export const register: Register = (on, options) => {
   })
 
   // A compaction summarises the topic rows away, so that loop's topics count as
-  // unentered again: the next read in one brings its index back. The system
-  // prompt survives compaction, so the top index needs nothing.
+  // unentered again: the next read in one brings its index back. On the
+  // system-prompt route the top index survives compaction by itself; on the
+  // message route the next idle prompt finds its row gone and puts it back
+  // (a compaction inside one long turn leaves it out until then).
   on('session.compact', async ($, e, next) => {
     const compacted = await next(e)
     if ((await read($, entered)).length === 0) return compacted
@@ -381,6 +401,7 @@ export const register: Register = (on, options) => {
       await update($, top, () => ({ isTaken: false, sections: [] }))
       await update($, entered, () => [])
       await update($, topRow, () => ({ uuid: null }))
+      await update($, composed, () => ({ isComposed: false }))
     }
     return next(e)
   })

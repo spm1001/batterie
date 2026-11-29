@@ -9,6 +9,10 @@
 
 An MCP sous-chef for Google Workspace that provides a *mise en place* for knowledge work. Peel and pith removed, everything prepped and in its place, ready for Claude to cook with.
 
+Comparative testing (mise against Google's Workspace MCP servers and others: plans, harnesses, findings) lives in the private ITV repo `ITV/mit-workspace-mcp-comparison`.
+
+An ITV copy of mise, `ITV/mit-workspace-mcp-server` (private), was taken from this repo on 29 Nov 2026 and is developed separately for ITV; nothing is copied back from it.
+
 ## Why another tool for LLMs to use Google Workspace?
 
 [Google's official Workspace MCP](https://github.com/gemini-cli-extensions/workspace) ![Stars](https://img.shields.io/github/stars/gemini-cli-extensions/workspace?style=social) has 50 tools and requires multiple round-trips for basic tasks — search Gmail, get back a list of IDs, call again for each message, all of it burning context. Because it's essentially a thin wrapper over the Workspace APIs, the tool definitions alone take up ~15k of tokens every session.

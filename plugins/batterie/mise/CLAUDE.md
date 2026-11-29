@@ -2,6 +2,8 @@
 
 **mise-en-space** — Google Workspace MCP (Drive, Gmail) with mise-en-place philosophy: everything prepped, in its place, ready for Claude to cook with.
 
+**There is an ITV copy: `ITV/mit-workspace-mcp-server`** (private), snapshotted from this repo at `9fdf4aa` on 29 Nov 2026; it leads for ITV work and this copy carries on for Sameer and the family kit. **ITV code never flows back here:** this copy gains a feature only by being rebuilt from Sameer's notes and words, never by copying from the ITV repo. Personal → ITV is fine.
+
 ## Versioning & releasing (suite-managed)
 
 mise ships as part of the **Batterie de Savoir** suite, which carries **one suite-wide version**. So:
@@ -52,6 +54,8 @@ docs/           Design documents and references
 **Caches, enumerated** (no single authority — know all three): manual client singletons in `adapters/http_client.py` (`get_http_client`/`get_sync_client`, one per mode), two `lru_cache`s in `filters.py`, and a manual metadata cache in `adapters/drive.py` (~L579).
 
 **Key references, with their age on the label:** `docs/information-flow.md` (last content 2026-02) and `docs/decisions.md` (2026-04) are *historical* — how things came to be, not how they are. The current picture is `.bon/understanding.md` and this file; `docs/tool-behaviours.md`, `docs/development-notes.md`, `docs/oauth.md` and `docs/claude-md-detail.md` carry the detail this file indexes. Detail: `docs/claude-md-detail.md`.
+
+**Comparative testing lives in `ITV/mit-workspace-mcp-comparison`** (private, ITV): mise against Google's Workspace MCP servers and others, with its plans, harnesses, corpus and cards. `tests/bench/` here is mise's own deposit-format battery, not that bench.
 
 **Layer rules:**
 - Extractors NEVER import from adapters or tools (no I/O, no tempfile, no os)
@@ -154,7 +158,7 @@ New adapter rule: interprets Google API responses directly → convert with kind
 ## Development
 
 ```bash
-uv sync --all-extras                                # Install deps (full build + dev tools)
+uv sync --all-extras --all-groups                   # Install deps (full build + dev tools; the dev group is opt-in)
 uv run --extra extraction python server.py          # Run MCP server (stdio, full build)
 uv run --extra extraction python server.py --remote # StreamableHTTP on :8000/mcp
 uv run python server.py --help                      # CLI help

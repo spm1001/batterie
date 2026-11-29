@@ -130,6 +130,15 @@ ignore_missing_imports = true
 [tool.inline-snapshot]
 format-command = "ruff format --stdin-filename {filename}"
 
+[tool.uv]
+# The dev group (pytest, mypy, ...) is for working ON mise, never for running it.
+# uv installs the dev group on every plain `uv sync` and `uv run` unless told
+# otherwise, so without this line every teammate's plugin environment carried
+# mypy and pytest (measured 29 Nov 2026 on a clean home: the env was 317 MB,
+# mypy alone about 46 MB; mise-en-space-hujumi). Developers and CI ask for it
+# by name: `uv sync --all-extras --all-groups`. `uv run` never strips it again.
+default-groups = []
+
 [tool.uv.sources]
 jeton = { path = "wheels/jeton-1.6.0-py3-none-any.whl" }
 

@@ -1106,6 +1106,7 @@ wheels = [
 [[package]]
 name = "mise-en-space"
 source = { editable = "." }
+default-groups = []
 dependencies = [
     { name = "httpx", extra = ["http2"] },
     { name = "jeton" },

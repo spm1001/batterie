@@ -817,12 +817,12 @@ dependencies = [
     { name = "google-auth-oauthlib" },
 ]
 wheels = [
-    { filename = "jeton-1.6.0-py3-none-any.whl", hash = "sha256:002b340fb4305629052eb116e8b1c72b60cfefdcf83410829f9b927ec5fe4418" },
+    { filename = "jeton-1.6.0-py3-none-any.whl", hash = "sha256:58cddb5c5d4c7d254e0baf5c6b48fe14fee976ea34459af2fc8675ddf94b5689" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "google-auth", specifier = ">=2.62.2" },
+    { name = "google-auth", specifier = ">=2.63.1" },
     { name = "google-auth-oauthlib", specifier = ">=1.5.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.2.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1.0" },

@@ -53,7 +53,11 @@ fi
 # install. The helper merges extraKnownMarketplaces.<marketplace>.autoUpdate:
 # true into the user's settings.json, silent when already set; its byte-identical
 # twin (and the tests) live in spm1001/sameer-kit.
-python3 "$HOOK_DIR/ensure-autoupdate.py" "$PLUGIN_ROOT"
+# Its designed failures print their own line and exit 0; anything else is a
+# crash whose traceback would vanish with this hook's stderr, so say so
+# (batterie-de-savoir-veneta).
+python3 "$HOOK_DIR/ensure-autoupdate.py" "$PLUGIN_ROOT" \
+    || echo "⚠️ batterie: ensure-autoupdate.py failed (exit $?), so the marketplace's autoUpdate flag was not checked this session. Run it by hand to see why: python3 \"$HOOK_DIR/ensure-autoupdate.py\" \"$PLUGIN_ROOT\""
 
 # Consume stdin (hook protocol)
 cat > /dev/null

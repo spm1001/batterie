@@ -25,18 +25,25 @@ fi
     ITEMS_FILE=".bon/items.jsonl"
     [ -f .arc/items.jsonl ] && [ ! -f .bon/items.jsonl ] && ITEMS_FILE=".arc/items.jsonl"
 
-    tactical=$(python3 << 'PYEOF'
+    tactical=$(python3 - "$ITEMS_FILE" << 'PYEOF'
 import json, sys
 
-items_file = ".bon/items.jsonl"
+# The file comes from the shell, which already chose .arc for a legacy board;
+# the Python used to hardcode .bon and so stayed silent there (bon-veneta).
+items_file = sys.argv[1]
 lines = []
+unreadable = 0
 try:
     with open(items_file) as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
-            item = json.loads(line)
+            try:
+                item = json.loads(line)
+            except ValueError:
+                unreadable += 1
+                continue
             # A released tactical keeps its progress but nobody holds the
             # claim — injecting it would nag about work deliberately parked
             # (bon-kewimu). Mirrors _tactical_is_active() in storage.py.
@@ -59,9 +66,16 @@ try:
                     # Mirrors format_tactical's CAS recipe (bon-tedabo)
                     lines.append(f"When complete: bon step --expect {cur + 1}")
                 break
-except Exception:
-    pass
+except OSError:
+    pass  # designed: the board vanished between the shell's -f test and here
+except Exception as e:
+    # Undesigned: say so in the reminder rather than dropping it (bon-veneta).
+    lines.append(f"(bon's tactical hook could not read {items_file}: "
+                 f"{type(e).__name__}: {e}; the active step, if any, is not shown)")
 
+if unreadable:
+    lines.append(f"({unreadable} line(s) of {items_file} would not parse as JSON, "
+                 f"so an active step may be missing; `bon list` will say more)")
 if lines:
     print("\n".join(lines))
 PYEOF

@@ -21,6 +21,15 @@ Alignment (from batterie-ci-recommendation.md):
   4. Instruction shards — instructions.md has matching SessionStart hook
   5. Hook executability — every hooks/*.sh is chmod +x
 
+Hook failure modes (batterie-de-savoir-veneta), across EVERY component in
+spm1001/batterie's assemble.sh COMPONENTS map, not only marketplace entries:
+  - errexit (`set -e`) in a hook, or in a plugin script a hook runs, needs a
+    trap that names $LINENO — otherwise an empty grep kills it silently
+  - an ERR trap must say where it fired, not just `exit 0`
+  - a hook must not send its plugin script's stderr to /dev/null
+  - no `except Exception: pass` in hook Python
+  Tests: tests/test_hook_lint.py.
+
 Lints SOURCE repos (working trees/clones), not the vendored copies in
 spm1001/batterie — assemble.sh's invariant checks guard the vendored side.
 Expects source repos as siblings of this repo: the assemble workflow
@@ -351,6 +360,127 @@ def lint_plugin(name: str, plugin_dir: Path) -> list[str]:
     return fails
 
 
+# ── Hook failure modes (batterie-de-savoir-veneta) ────────────────────
+# A hook must never block a session, so it fails open; the house rule is that
+# an UNDESIGNED failure still says why it fired. The regression dig of 22 Oct
+# 2026 found `set -e` killing hooks silently three times, and the shapes below
+# are the ones that hide a death: errexit with no reporting trap, an ERR trap
+# that just exits, a hook throwing away the stderr of the plugin script it runs,
+# and a Python `except Exception: pass`. Since the one-plugin fold the
+# marketplace lists one plugin, so these walk every component the assembler's
+# COMPONENTS map names, not the marketplace entries.
+
+_ERREXIT = re.compile(r"^\s*set\s+(-[A-Za-z]*e[A-Za-z]*\b|-o\s+errexit\b)")
+_ERR_TRAP = re.compile(r"^\s*trap\s+.*\bERR\b")
+_REPORTING_TRAP = re.compile(r"^\s*trap\s+.*(LINENO|_hook_report|_report_exit)")
+_SCRIPT_CALL = re.compile(r"(?:scripts|SCRIPTS)/([\w.-]+\.(?:sh|py))\b")
+_STDERR_DROPPED = re.compile(r"2>\s*/dev/null")
+_BROAD_EXCEPT = re.compile(r"^\s*except\s*(Exception|BaseException)?\s*:\s*(pass\b)?")
+
+
+def read_components(assemble_sh: Path) -> list[tuple[str, str]]:
+    """The `name:repo` lines of assemble.sh's COMPONENTS="…" block."""
+    text = assemble_sh.read_text()
+    m = re.search(r'^COMPONENTS="\n(.*?)^"', text, re.M | re.S)
+    if not m:
+        raise ValueError(f"no COMPONENTS block in {assemble_sh}")
+    pairs = []
+    for line in m.group(1).splitlines():
+        line = line.split("#", 1)[0].strip()
+        if ":" in line:
+            name, repo = line.split(":", 1)
+            pairs.append((name.strip(), repo.strip()))
+    return pairs
+
+
+def _code_lines(path: Path) -> list[tuple[int, str]]:
+    """Numbered lines, comment-only lines dropped (a commented-out
+    `# set -euo pipefail  # removed: …` is history, not behaviour)."""
+    out = []
+    for i, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        out.append((i, line))
+    return out
+
+
+def _silent_excepts(lines: list[tuple[int, str]]) -> list[int]:
+    """Line numbers of `except Exception: pass` (same line or the next code line)."""
+    hits = []
+    for idx, (n, line) in enumerate(lines):
+        m = _BROAD_EXCEPT.match(line)
+        if not m:
+            continue
+        if m.group(2):
+            hits.append(n)
+        elif idx + 1 < len(lines) and lines[idx + 1][1].strip() == "pass":
+            hits.append(n)
+    return hits
+
+
+def lint_hook_failure_modes(component: str, repo_dir: Path) -> list[str]:
+    fails: list[str] = []
+    hooks_dir = repo_dir / "hooks"
+    if not hooks_dir.is_dir():
+        return fails
+    hook_files = sorted(p for p in hooks_dir.iterdir()
+                        if p.suffix in (".sh", ".py") and p.is_file())
+    # The plugin scripts a hook runs die with the hook's silence, so they
+    # carry the same errexit rule (bon's open-context.sh is the case).
+    called: set[Path] = set()
+    for hook in hook_files:
+        if hook.suffix != ".sh":
+            continue
+        for n, line in _code_lines(hook):
+            for m in _SCRIPT_CALL.finditer(line):
+                target = repo_dir / "scripts" / m.group(1)
+                if target.exists():
+                    called.add(target)
+                if _STDERR_DROPPED.search(line[m.end():]):
+                    fails.append(
+                        f"{component}: hooks/{hook.name}:{n} runs scripts/{m.group(1)} "
+                        f"with stderr sent to /dev/null — if it dies, nothing says why; "
+                        f"capture stderr and surface it on a non-zero exit")
+    for path in hook_files + sorted(called):
+        rel = path.relative_to(repo_dir)
+        lines = _code_lines(path)
+        if path.suffix == ".sh":
+            errexit = [n for n, l in lines if _ERREXIT.match(l)]
+            reporting = any(_REPORTING_TRAP.match(l) for _, l in lines)
+            if errexit and not reporting:
+                fails.append(
+                    f"{component}: {rel}:{errexit[0]} sets errexit with no reporting "
+                    f"trap — an empty grep or failing subcommand kills it silently; "
+                    f"add a trap that names $LINENO (or drop set -e)")
+            for n, l in lines:
+                if _ERR_TRAP.match(l) and not _REPORTING_TRAP.match(l):
+                    fails.append(
+                        f"{component}: {rel}:{n} has an ERR trap that does not say "
+                        f"where it fired — log $LINENO and $BASH_COMMAND")
+        for n in _silent_excepts(lines):
+            fails.append(
+                f"{component}: {rel}:{n} swallows every exception (`except Exception: "
+                f"pass`) — catch the designed ones by name, report the rest")
+    return fails
+
+
+def lint_all_hook_failure_modes(repo_root: Path) -> list[str]:
+    assemble_sh = repo_root.parent / "batterie" / "assemble.sh"
+    try:
+        components = read_components(assemble_sh)
+    except (OSError, ValueError) as e:
+        return [f"hook failure modes: cannot read the component map: {e}"]
+    fails: list[str] = []
+    for component, repo in components:
+        repo_dir = repo_root.parent / repo
+        if not repo_dir.is_dir():
+            fails.append(f"hook failure modes: component {component} expects "
+                         f"a sibling checkout at {repo_dir}")
+            continue
+        fails.extend(lint_hook_failure_modes(component, repo_dir))
+    return fails
+
+
 def main() -> int:
     args = sys.argv[1:]
     # --local is vestigial (everything resolves locally now) but the
@@ -404,6 +534,15 @@ def main() -> int:
         else:
             print(f"  PASS {name}")
             all_pass += 1
+
+    hook_fails = lint_all_hook_failure_modes(repo_root)
+    if hook_fails:
+        for f in hook_fails:
+            print(f"  FAIL {f}")
+        all_fails.extend(hook_fails)
+    else:
+        print("  PASS hook failure modes (every component's hooks)")
+        all_pass += 1
 
     print()
     print(f"=== {all_pass} pass, {len(all_fails)} fail, {all_skip} skip ===")

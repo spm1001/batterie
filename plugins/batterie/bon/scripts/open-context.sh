@@ -3,7 +3,17 @@
 # Stdout: handoff + structured summary (understanding.md loaded via /open skill)
 # Disk: full bon hierarchy (bon.txt) for on-demand reading
 
-set -euo pipefail
+set -Eeuo pipefail
+# Say where it died (bon-veneta). errexit is kept, because a briefing built on a
+# failed step is worse than a short one, but an empty grep or a failing
+# subcommand used to end the briefing with no word: the hook threw stderr away.
+# The ERR trap records the failing line (errtrace reaches functions); the EXIT
+# trap prints one stderr line when a recorded failure ended the run. Deliberate
+# exits (usage, missing dependencies, read-only board errors) record nothing
+# and stay as they were. session-start.sh surfaces the line to the session.
+_OC_ERR_LINE=""; _OC_ERR_CMD=""
+trap '_OC_ERR_LINE=$LINENO; _OC_ERR_CMD=$BASH_COMMAND' ERR
+trap '_rc=$?; if [ "$_rc" -ne 0 ] && [ -n "$_OC_ERR_LINE" ]; then printf "open-context.sh stopped at line %s (exit %s) running: %s\n" "$_OC_ERR_LINE" "$_rc" "${_OC_ERR_CMD:0:160}" >&2; fi' EXIT
 
 # The default remains the Claude hook's cached/migrating briefing. Other
 # surfaces can explicitly collect the same context without those side effects.

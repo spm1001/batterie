@@ -66,8 +66,30 @@
 # and context window size across turns. Enables gap detection and change alerts.
 #
 # Fails open (exit 0) on any error — a broken dashboard should never block work.
-set -euo pipefail
-trap 'exit 0' ERR
+# But it says why (bon-veneta, the house rule: fail open on the failures you
+# designed for, loud on the ones you didn't). Until Dec 2026 the trap was a bare
+# `exit 0`, so an empty grep or a failing subcommand under pipefail simply took
+# the dashboard away with no trace. Now the ERR trap records where it fired
+# (errtrace, so a failure inside a function is caught too; inside a command
+# substitution the record dies with the subshell and the parent's assignment
+# records its own line), and the EXIT trap turns any non-zero exit into one
+# context line, one stderr line and a log entry, then exits 0. Built from
+# printf alone: the tool that failed may be jq or python3.
+set -Eeuo pipefail
+_HOOK_ERR_LINE=""; _HOOK_ERR_CMD=""
+_hook_report() {
+    local rc=$1 log="${XDG_STATE_HOME:-$HOME/.local/state}/bon/hook-errors.log" msg cmd j
+    [ "$rc" -eq 0 ] && return 0
+    cmd=${_HOOK_ERR_CMD:0:160}; cmd=${cmd//$'\n'/ }; cmd=${cmd//$'\t'/ }
+    msg="bon's session dashboard stopped at line ${_HOOK_ERR_LINE:-unknown} (exit $rc) running: ${cmd:-unknown}"
+    { mkdir -p "${log%/*}" && printf '%s session-dashboard.sh %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$msg" >> "$log"; } 2>/dev/null
+    printf '%s\n' "$msg" >&2
+    j="$msg, so this turn has no dashboard. Logged to $log; it is worth a Field Report on the bon board."
+    j=${j//\\/\\\\}; j=${j//\"/\\\"}
+    printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"%s"}}\n' "$j"
+}
+trap '_HOOK_ERR_LINE=$LINENO; _HOOK_ERR_CMD=$BASH_COMMAND' ERR
+trap '_hook_report $?; exit 0' EXIT
 
 command -v jq &>/dev/null || exit 0
 

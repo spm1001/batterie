@@ -25,7 +25,27 @@ if [ "$SOURCE" != "resume" ]; then
     PLUGIN_SCRIPTS="$PLUGIN_ROOT/scripts"
 
     if [ -x "$PLUGIN_SCRIPTS/open-context.sh" ]; then
-        "$PLUGIN_SCRIPTS/open-context.sh" 2>/dev/null || true
+        # Its stderr was thrown away until Dec 2026 (bon-veneta), so a briefing
+        # that died part-way looked like a short board. Keep stderr; on success
+        # drop it as before, on failure say so in the briefing and log it. The
+        # hook still exits 0: a broken briefing never blocks a session.
+        OC_ERR=$(mktemp "${TMPDIR:-/tmp}/bon-open-context.XXXXXX" 2>/dev/null) || OC_ERR=""
+        "$PLUGIN_SCRIPTS/open-context.sh" 2>"${OC_ERR:-/dev/null}"
+        OC_RC=$?
+        if [ "$OC_RC" -ne 0 ]; then
+            OC_WHY=""
+            if [ -n "$OC_ERR" ]; then
+                OC_WHY=$(grep 'open-context.sh stopped at line' "$OC_ERR" | tail -1)
+                [ -z "$OC_WHY" ] && OC_WHY=$(grep -v '^[[:space:]]*$' "$OC_ERR" | tail -1)
+            fi
+            OC_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/bon/hook-errors.log"
+            { mkdir -p "${OC_LOG%/*}" && printf '%s session-start.sh open-context.sh exit %s: %s\n' \
+                "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$OC_RC" "${OC_WHY:-no message}" >> "$OC_LOG"; } 2>/dev/null
+            echo ""
+            echo "⚠️ bon: the session briefing stopped early (exit $OC_RC): ${OC_WHY:-it printed no reason}."
+            echo "   Anything above is partial; run /open to orient by hand. Logged to $OC_LOG."
+        fi
+        [ -n "$OC_ERR" ] && rm -f "$OC_ERR"
     fi
 fi
 

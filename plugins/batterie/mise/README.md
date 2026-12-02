@@ -62,7 +62,7 @@ mise create "Title" --content "# Markdown content"
 
 | Skill | What it does |
 |-------|--------------|
-| `/mise` | Orchestrates content fetching via the mise MCP server's search/fetch/do tools |
+| `/mise` | Orchestrates Google Workspace through the mise MCP tools (search, fetch, do) — load before using them |
 <!-- GENERATED:SKILLS:END -->
 
 ## Supported Content Types

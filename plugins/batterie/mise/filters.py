@@ -24,10 +24,11 @@ _CONFIG_PATH = Path(__file__).parent / "config" / "attachment_filters.json"
 # a MISSING file falls back; malformed JSON still raises, because that is a
 # config error someone made, not a packaging slip.
 _DEFAULT_FILTER_CONFIG: dict[str, Any] = {
-    "version": 1,
+    "version": 2,
     "description": (
         "Built-in fallback mirror of config/attachment_filters.json. "
-        "Calendar invites, vcards, GIFs, logo-sized images (short side shown under "
+        "Calendar invites, vcards, S/MIME signatures (smime.p7s), Outlook TNEF "
+        "wrappers (winmail.dat), GIFs, logo-sized images (short side shown under "
         "image_min_short_edge_px, else under image_size_threshold_bytes) and generic "
         "filenames are hidden from the deposit; each hidden entry says why."
     ),
@@ -39,6 +40,10 @@ _DEFAULT_FILTER_CONFIG: dict[str, Any] = {
         "text/vcard",
         "text/x-vcard",
         "image/gif",
+        "application/pkcs7-signature",
+        "application/x-pkcs7-signature",
+        "application/ms-tnef",
+        "application/vnd.ms-tnef",
     ],
     "excluded_filename_patterns": [
         "^image$",

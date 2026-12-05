@@ -6,7 +6,7 @@
  * Otherwise: edit this file directly to match your needs.
  */
 
-const FILTER_CONFIG_VERSION = 1;
+const FILTER_CONFIG_VERSION = 2;
 const IMAGE_SIZE_THRESHOLD = 204800;
 
 const EXCLUDED_MIME_TYPES = [
@@ -15,6 +15,10 @@ const EXCLUDED_MIME_TYPES = [
   "text/vcard",
   "text/x-vcard",
   "image/gif",
+  "application/pkcs7-signature",
+  "application/x-pkcs7-signature",
+  "application/ms-tnef",
+  "application/vnd.ms-tnef",
 ];
 
 const EXCLUDED_FILENAME_PATTERNS = [

@@ -7,9 +7,19 @@ preferred — faster, already indexed. These helpers decide which Drive file
 corresponds to which attachment.
 """
 
+import re
 from typing import Any
 
 from models import EmailAttachment
+
+# resolveNameCollision (apps-script Code.gs) files new content under a taken
+# name as YYYY-MM-DD_name, then YYYY-MM-DD_name_<gmail message id>[_N].
+_COLLISION_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}_")
+_COLLISION_SUFFIX = re.compile(r"_[0-9a-f]{16}(?:_\d)?$")
+
+
+def _stem(name: str) -> str:
+    return name.rsplit(".", 1)[0] if "." in name else name
 
 
 def _names_match(att_filename: str, drive_filename: str) -> bool:
@@ -18,13 +28,20 @@ def _names_match(att_filename: str, drive_filename: str) -> bool:
 
     The exfil script may modify filenames:
     - ensureExtension: "report" → "report.pdf"  (stem match catches this)
+    - resolveNameCollision: a reused name gets "YYYY-MM-DD_" and maybe
+      "_<message id>[_N]" (stripped before the stem match; mise-en-space-kosoto)
     - smartFilename: UUID names get date+sender prefix  (no match — falls to fallback)
     """
     if att_filename == drive_filename:
         return True
-    att_stem = att_filename.rsplit(".", 1)[0] if "." in att_filename else att_filename
-    drive_stem = drive_filename.rsplit(".", 1)[0] if "." in drive_filename else drive_filename
-    return att_stem == drive_stem
+    att_stem = _stem(att_filename)
+    drive_stem = _stem(drive_filename)
+    if att_stem == drive_stem:
+        return True
+    if _COLLISION_PREFIX.match(drive_stem):
+        unwrapped = _COLLISION_SUFFIX.sub("", _COLLISION_PREFIX.sub("", drive_stem, count=1))
+        return att_stem == unwrapped
+    return False
 
 
 def _match_exfil_for_message(

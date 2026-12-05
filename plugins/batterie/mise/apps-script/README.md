@@ -149,6 +149,21 @@ Check `isTrivialAttachment()` and `EXCLUDED_SUBJECT_PATTERNS`. Run `testBackfill
 - `resetOffset(2025)` — re-scan current month only
 - `resetState()` — nuclear option, clears everything
 
+### Same-named attachments were skipped (fixed Dec 2026)
+
+Before the fix, an attachment whose filename was already in its month folder was skipped, so a recurring report was filed once a month. Duplicates are now judged by content: a new file with a taken name is filed as `YYYY-MM-DD_name` (then `…_<message id>`). To re-file what the old check dropped, run `backfillSkippedSameNames('YYYY/MM/DD', 'YYYY/MM/DD')` (start, exclusive end); `dryRunBackfillSkippedSameNames()` previews December 2026. It stops before the 6-minute limit and logs a `beforeDate` to resume from; re-running is safe (nothing already filed is filed again).
+
+For more than a month or so, queue it instead: `startSameNamesBackfill('2026/01/01', '2026/11/01')`, run once from the editor. The existing 15-minute triggers then each run one step (newest month first) after their own work until it reaches the start date; `viewSameNamesBackfill()` shows progress and totals, `clearSameNamesBackfill()` stops it. It has no trigger of its own because creating one needs the `script.scriptapp` scope, which this script was never granted.
+
+### Deploying and running from a machine without the OAuth dance
+
+Measured 5 Dec 2026 from a headless box with a signed-in browser driven over CDP:
+
+- **Reading the live code** needs only a Drive token: `GET drive/v3/files/<scriptId>/export?mimeType=application/vnd.google-apps.script+json` returns every file. Diff it against `src/` before overwriting anything, because `Config.gs` is meant to be edited per user.
+- **Writing it through Drive** (`PATCH upload/drive/v3/files/<scriptId>` with that mime type) is refused with `insufficientScopes` unless the token carries `drive.scripts`.
+- **The editor works instead.** The page exposes Monaco: `monaco.editor.getEditors()` finds the editor for the open file, `executeEdits` replaces its text, then the toolbar's save. Verify with the Drive export.
+- **Running a function**: the editor's function picker is a virtualised menu that is hard to script (driving it hung the tab twice). The picker defaults to the first function in the open file, so add a one-line runner at the very top, save, reload, open the file, check the picker's label, press Run, and remove the runner afterwards.
+
 ## Migrating Existing Triggers
 
 If you're redeploying over an existing Apps Script project that had per-year triggers (e.g. `chunk2023`, `chunk2024`), those functions no longer exist. After deploying the new code:

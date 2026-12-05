@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "description": "Filter config for trivial email attachments. Calendar invites, vcards, GIFs, logo-sized images (short side shown under image_min_short_edge_px, else under image_size_threshold_bytes) and generic filenames are hidden from the deposit; each hidden entry says why.",
+  "version": 2,
+  "description": "Filter config for trivial email attachments. Calendar invites, vcards, S/MIME signatures (smime.p7s), Outlook TNEF wrappers (winmail.dat), GIFs, logo-sized images (short side shown under image_min_short_edge_px, else under image_size_threshold_bytes) and generic filenames are hidden from the deposit; each hidden entry says why.",
   "image_size_threshold_bytes": 204800,
   "image_min_short_edge_px": 200,
   "excluded_mime_types": [
@@ -8,7 +8,11 @@
     "application/ics",
     "text/vcard",
     "text/x-vcard",
-    "image/gif"
+    "image/gif",
+    "application/pkcs7-signature",
+    "application/x-pkcs7-signature",
+    "application/ms-tnef",
+    "application/vnd.ms-tnef"
   ],
   "excluded_filename_patterns": [
     "^image$",

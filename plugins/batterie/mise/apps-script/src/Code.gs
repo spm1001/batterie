@@ -89,6 +89,19 @@ function getOrCreateMonthFolder(date) {
 }
 
 /**
+ * Find a month folder without creating it (dry runs must not write).
+ * @param {Date} date
+ * @returns {GoogleAppsScript.Drive.Folder|null}
+ */
+function findMonthFolder(date) {
+  const roots = DriveApp.getFoldersByName(ROOT_FOLDER_NAME);
+  if (!roots.hasNext()) return null;
+  const monthStr = Utilities.formatDate(date, 'UTC', 'yyyy-MM');
+  const folders = roots.next().getFoldersByName(monthStr);
+  return folders.hasNext() ? folders.next() : null;
+}
+
+/**
  * Build dedup state from files already in a Drive folder.
  * Replaces Properties-based dedup to avoid quota limits.
  *
@@ -201,9 +214,11 @@ function clearInflightProcessedIds(monthStr) {
  * For incremental processing (recent emails), scans current month and previous month.
  *
  * @param {string} sinceDate - Start date string (YYYY/MM/DD format)
+ * @param {string} [untilDate] - optional exclusive end (YYYY/MM/DD); months from its month on are not scanned
+ *   unless it falls mid-month. Default: scan through the current month.
  * @returns {{processedIds: Set<string>, contentHashes: Map<string, string>, driveIdsByMonth: Map<string, Set<string>>, processedIdsByMonth: Map<string, Set<string>>}}
  */
-function buildDedupStateForDateRange(sinceDate) {
+function buildDedupStateForDateRange(sinceDate, untilDate = null) {
   const processedIds = new Set();
   const contentHashes = new Map();
   const driveIdsByMonth = new Map();  // Drive IDs per month (for filtering at save)
@@ -214,10 +229,18 @@ function buildDedupStateForDateRange(sinceDate) {
   const startYear = parseInt(parts[0], 10);
   const startMonth = parseInt(parts[1], 10);
 
-  // Current date for end range
-  const now = new Date();
-  const endYear = now.getFullYear();
-  const endMonth = now.getMonth() + 1;
+  // Current date for end range, or the month holding the day before untilDate
+  let endYear, endMonth;
+  if (untilDate) {
+    const u = new Date(untilDate.replace(/\//g, '-') + 'T00:00:00Z');
+    u.setUTCDate(u.getUTCDate() - 1);
+    endYear = u.getUTCFullYear();
+    endMonth = u.getUTCMonth() + 1;
+  } else {
+    const now = new Date();
+    endYear = now.getFullYear();
+    endMonth = now.getMonth() + 1;
+  }
 
   // Scan all months from start to end
   let year = startYear;
@@ -518,6 +541,65 @@ function smartFilename(originalName, date, sender) {
 }
 
 /**
+ * Content hash of a file already in Drive: from its description when the
+ * script wrote one, else computed from its bytes (files placed by hand or
+ * by another tool carry no description).
+ * @param {GoogleAppsScript.Drive.File} file
+ * @returns {string|null} hex MD5, or null if the bytes can't be read (eg a shortcut)
+ */
+function existingFileHash(file) {
+  const m = (file.getDescription() || '').match(/Content Hash: ([a-f0-9]+)/);
+  if (m) return m[1];
+  try {
+    return computeHash(file.getBlob());
+  } catch (e) {
+    console.log(`  [hash] can't read ${file.getName()}: ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * Decide where an attachment goes when its filename may already be taken.
+ *
+ * The test for a duplicate is CONTENT, never the name: a name held by
+ * different bytes means a new file with a reused name (a daily report),
+ * which gets a dated name rather than being dropped. Candidates, in order:
+ *   name -> YYYY-MM-DD_name -> YYYY-MM-DD_name_<message id> -> ..._2.._9
+ * The first candidate that is free is used; a candidate holding the same
+ * bytes means the attachment is already filed.
+ *
+ * @param {GoogleAppsScript.Drive.Folder|null} folder - null in a dry run with no month folder yet
+ * @param {string} filename
+ * @param {string} hash - MD5 of the attachment
+ * @param {Date} date - email date
+ * @param {string} messageId
+ * @returns {{action: 'upload'|'duplicate', name: string}}
+ */
+function resolveNameCollision(folder, filename, hash, date, messageId) {
+  if (!folder) return { action: 'upload', name: filename };
+
+  const dateStr = Utilities.formatDate(date, 'UTC', 'yyyy-MM-dd');
+  const lastDot = filename.lastIndexOf('.');
+  const ext = lastDot > 0 ? filename.substring(lastDot) : '';
+  const dated = filename.startsWith(dateStr) ? filename : `${dateStr}_${filename}`;
+  const datedBase = dated.substring(0, dated.length - ext.length);
+  const candidates = [filename, dated, `${datedBase}_${messageId}${ext}`];
+  for (let i = 2; i <= 9; i++) candidates.push(`${datedBase}_${messageId}_${i}${ext}`);
+
+  for (const name of candidates) {
+    const existing = folder.getFilesByName(name);
+    if (!existing.hasNext()) return { action: 'upload', name };
+    while (existing.hasNext()) {
+      if (existingFileHash(existing.next()) === hash) {
+        return { action: 'duplicate', name };
+      }
+    }
+  }
+  // Ten different files under one name from one message: say so rather than guess.
+  throw new Error(`no free name for ${filename} (message ${messageId}); all ${candidates.length} candidates hold different content`);
+}
+
+/**
  * Build metadata description for uploaded file.
  * @param {GoogleAppsScript.Gmail.GmailMessage} message
  * @param {string} contentHash
@@ -544,17 +626,19 @@ function buildDescription(message, contentHash) {
  * @param {Map<string, string>} contentHashes - existing hashes
  * @param {boolean} dryRun - if true, don't actually upload
  * @param {Set<string>} [attemptedFileIds] - file IDs already attempted this chunk (avoids repeated API calls for deleted files)
- * @returns {{uploaded: number, skipped: number, errors: number, shortcuts: number, newHashes: Array}}
+ * @param {boolean} [attachmentsOnly=false] - skip the Drive-link shortcut pass (backfills that only fill attachment gaps)
+ * @returns {{uploaded: number, skipped: number, renamed: number, errors: number, shortcuts: number, newHashes: Array}}
  */
-function processMessage(message, contentHashes, dryRun = false, attemptedFileIds = null) {
+function processMessage(message, contentHashes, dryRun = false, attemptedFileIds = null, attachmentsOnly = false) {
   const attachments = message.getAttachments();
   const messageDate = message.getDate();
   const sender = message.getFrom();
   const messageId = message.getId();
-  const folder = dryRun ? null : getOrCreateMonthFolder(messageDate);
+  const folder = dryRun ? findMonthFolder(messageDate) : getOrCreateMonthFolder(messageDate);
 
   let uploaded = 0;
   let skipped = 0;
+  let renamed = 0;   // uploaded under a dated name because the plain name held different content
   let errors = 0;
   let shortcuts = 0;
   let shortcutsFailed = 0;  // Permission denied, file deleted, etc.
@@ -583,39 +667,60 @@ function processMessage(message, contentHashes, dryRun = false, attemptedFileIds
       const filename = smartFilename(withExtension, messageDate, sender);
 
       if (dryRun) {
-        console.log(`  → ${filename}`);
-        uploaded++;
-        newHashes.push([hash, filename]);
+        const preview = resolveNameCollision(folder, filename, hash, messageDate, messageId);
+        if (preview.action === 'duplicate') {
+          console.log(`  = ${filename} (same content already filed as ${preview.name})`);
+          skipped++;
+        } else {
+          console.log(`  → ${preview.name}${preview.name !== filename ? ` (renamed from ${filename})` : ''}`);
+          uploaded++;
+          if (preview.name !== filename) renamed++;
+        }
+        newHashes.push([hash, preview.name]);
         continue;
       }
 
       // Log filename in real runs too
       console.log(`  → ${filename}`);
 
-      // Check if file already exists in folder by name (belt and suspenders)
-      const existing = folder.getFilesByName(filename);
-      if (existing.hasNext()) {
+      // A same-named file in the folder is NOT proof of a duplicate: daily
+      // and weekly reports reuse one filename for new content. Compare
+      // contents; a genuinely new file gets a dated name instead of being
+      // dropped (mise-en-space-kosoto: a daily newsletter's PDF was filed
+      // once a month and every later issue silently skipped).
+      const placement = resolveNameCollision(folder, filename, hash, messageDate, messageId);
+      if (placement.action === 'duplicate') {
+        console.log(`  = ${filename} (same content already filed as ${placement.name})`);
         skipped++;
+        newHashes.push([hash, placement.name]);
         continue;
+      }
+      if (placement.name !== filename) {
+        console.log(`  ↻ ${filename} → ${placement.name} (name taken by different content)`);
+        renamed++;
       }
 
       // Upload with metadata including original email date
       // Note: createdTime is NOT writable via API, only modifiedTime
       const description = buildDescription(message, hash);
       const fileMetadata = {
-        name: filename,
+        name: placement.name,
         parents: [folder.getId()],
         description: description,
         modifiedTime: messageDate.toISOString()
       };
       Drive.Files.create(fileMetadata, blob);
       uploaded++;
-      newHashes.push([hash, filename]);
+      newHashes.push([hash, placement.name]);
 
     } catch (e) {
       console.error(`Error processing attachment ${attachment.getName()}: ${e.message}`);
       errors++;
     }
+  }
+
+  if (attachmentsOnly) {
+    return { uploaded, skipped, renamed, errors, shortcuts, shortcutsFailed, newHashes };
   }
 
   // Process Drive links in message body
@@ -658,7 +763,7 @@ function processMessage(message, contentHashes, dryRun = false, attemptedFileIds
     }
   }
 
-  return { uploaded, skipped, errors, shortcuts, shortcutsFailed, newHashes };
+  return { uploaded, skipped, renamed, errors, shortcuts, shortcutsFailed, newHashes };
 }
 
 /**
@@ -733,6 +838,7 @@ function backfillSince(sinceDate, maxMessages = 100, dryRun = false) {
   let processed = 0;
   let totalUploaded = 0;
   let totalSkipped = 0;
+  let totalRenamed = 0;
   let totalErrors = 0;
   let totalShortcuts = 0;
   let totalShortcutsFailed = 0;
@@ -760,6 +866,7 @@ function backfillSince(sinceDate, maxMessages = 100, dryRun = false) {
       const result = processMessage(message, contentHashes, dryRun, attemptedFileIds);
       totalUploaded += result.uploaded;
       totalSkipped += result.skipped;
+      totalRenamed += result.renamed;
       totalErrors += result.errors;
       totalShortcuts += result.shortcuts;
       totalShortcutsFailed += result.shortcutsFailed;
@@ -798,6 +905,7 @@ function backfillSince(sinceDate, maxMessages = 100, dryRun = false) {
   const stats = {
     processed,
     uploaded: totalUploaded,
+    renamed: totalRenamed,
     shortcuts: totalShortcuts,
     shortcutsFailed: totalShortcutsFailed,
     skipped: totalSkipped,
@@ -832,7 +940,9 @@ function processNewEmails() {
   }
 
   console.log(`Processing emails since: ${sinceDate}`);
-  return backfillSince(sinceDate, 50, false);
+  const result = backfillSince(sinceDate, 50, false);
+  runSameNamesBackfillStepIfPending();
+  return result;
 }
 
 /**
@@ -865,7 +975,176 @@ function processNewDriveLinks() {
   // backfillDriveLinks does NOT touch any cursor, so advance ours to now.
   props.setProperty(LAST_RUN_DRIVELINKS_KEY, new Date().toISOString());
 
+  runSameNamesBackfillStepIfPending();
   return result;
+}
+
+/**
+ * Re-file attachments the name check used to drop (mise-en-space-kosoto).
+ *
+ * Before the content-based check, an attachment whose filename was already
+ * in its month folder was skipped and its message marked processed, so a
+ * daily or weekly report was filed once a month. This walks every message
+ * with attachments in [sinceDate, beforeDate), IGNORING the processed-message
+ * list, and lets the content hash decide: bytes already filed are skipped,
+ * anything missing is filed (renamed if its name is taken). Drive-link
+ * shortcuts are not touched. Safe to re-run: a second pass finds every hash
+ * present and files nothing.
+ *
+ * Stops before the 6-minute execution limit and says where; re-run with
+ * beforeDate set to the reported resume date to continue.
+ *
+ * Run from the editor: backfillSkippedSameNames() for December 2026, or
+ * pass dates as 'YYYY/MM/DD'.
+ *
+ * @param {string} [sinceDate='2026/12/01']
+ * @param {string} [beforeDate] - exclusive; defaults to tomorrow
+ * @param {boolean} [dryRun=false]
+ * @returns {Object} stats, with resumeBefore set if it stopped early
+ */
+function backfillSkippedSameNames(sinceDate = '2026/12/01', beforeDate = null, dryRun = false) {
+  const started = Date.now();
+  const BUDGET_MS = 4.5 * 60 * 1000;
+  const since = new Date(sinceDate.replace(/\//g, '-') + 'T00:00:00Z');
+  const before = beforeDate ? new Date(beforeDate.replace(/\//g, '-') + 'T00:00:00Z') : null;
+  let query = buildSearchQuery(sinceDate);
+  if (beforeDate) query += ` before:${beforeDate}`;
+  console.log(`[kosoto backfill] ${query}${dryRun ? ' [DRY RUN]' : ''}`);
+
+  // Hashes from every month folder from sinceDate on; the message-ID list is
+  // deliberately unused, because the skipped messages are on it.
+  const { contentHashes } = buildDedupStateForDateRange(sinceDate, beforeDate);
+
+  const stats = { messages: 0, uploaded: 0, renamed: 0, skipped: 0, errors: 0, dryRun, resumeBefore: null };
+  const PAGE = 50;
+  let start = 0;
+  let oldestSeen = null;
+
+  outer:
+  while (true) {
+    const threads = GmailApp.search(query, start, PAGE);
+    if (threads.length === 0) break;
+    for (const thread of threads) {
+      if (Date.now() - started > BUDGET_MS) {
+        // Threads arrive newest first, so everything newer than the oldest
+        // thread finished is done; resume strictly before it.
+        stats.resumeBefore = oldestSeen
+          ? Utilities.formatDate(new Date(oldestSeen.getTime() + 86400000), 'UTC', 'yyyy/MM/dd')
+          : beforeDate;
+        console.log(`[kosoto backfill] time budget reached; re-run with beforeDate='${stats.resumeBefore}' (that day is re-checked, harmlessly)`);
+        break outer;
+      }
+      for (const message of thread.getMessages()) {
+        if (message.getDate() < since) continue;
+        if (before && message.getDate() >= before) continue;  // a long thread's later messages belong to a later window
+        if (message.getAttachments().length === 0) continue;
+        if (shouldSkipMessage(message)) continue;
+        const result = processMessage(message, contentHashes, dryRun, null, true);
+        stats.messages++;
+        stats.uploaded += result.uploaded;
+        stats.renamed += result.renamed;
+        stats.skipped += result.skipped;
+        stats.errors += result.errors;
+        for (const [hash, filename] of result.newHashes) contentHashes.set(hash, filename);
+      }
+      const last = thread.getLastMessageDate();
+      if (!oldestSeen || last < oldestSeen) oldestSeen = last;
+    }
+    start += PAGE;
+  }
+
+  console.log(`[kosoto backfill] ${JSON.stringify(stats)}`);
+  return stats;
+}
+
+function dryRunBackfillSkippedSameNames() {
+  return backfillSkippedSameNames('2026/12/01', null, true);
+}
+
+const SAME_NAME_BACKFILL_KEY = 'sameNameBackfill';
+
+/**
+ * Queue an unattended same-name backfill over [sinceDate, beforeDate), worked
+ * newest month first. No trigger of its own (creating one needs the
+ * script.scriptapp scope, a fresh consent): the existing processNewEmails and
+ * processNewDriveLinks triggers each run one step after their own work, until
+ * the cursor reaches sinceDate. Run once from the editor; progress and totals:
+ * viewSameNamesBackfill(); stop early: clearSameNamesBackfill().
+ *
+ * @param {string} sinceDate - 'YYYY/MM/DD', inclusive (normally the 1st of a month)
+ * @param {string} beforeDate - 'YYYY/MM/DD', exclusive (normally the 1st of a month)
+ */
+function startSameNamesBackfill(sinceDate, beforeDate) {
+  PropertiesService.getScriptProperties().setProperty(SAME_NAME_BACKFILL_KEY, JSON.stringify({
+    since: sinceDate, cursor: beforeDate, started: new Date().toISOString(),
+    ticks: 0, messages: 0, uploaded: 0, renamed: 0, errors: 0, done: false, notes: [],
+  }));
+  console.log(`[same-name backfill] queued ${sinceDate} .. ${beforeDate}; the 15-minute triggers will work it`);
+}
+
+/**
+ * Run one backfill step if one is queued. Called at the END of the ongoing
+ * trigger functions, after their own work, so a backfill failure never stops
+ * new mail being filed (it still fails the execution, which emails the owner).
+ */
+function runSameNamesBackfillStepIfPending() {
+  const raw = PropertiesService.getScriptProperties().getProperty(SAME_NAME_BACKFILL_KEY);
+  if (!raw || JSON.parse(raw).done) return;
+  backfillSameNamesTick();
+}
+
+/**
+ * One step of the unattended backfill: the month just before the cursor,
+ * up to the time budget. Moves the cursor back; at sinceDate, records done.
+ * A script lock stops the two triggers' steps overlapping.
+ */
+function backfillSameNamesTick() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(0)) { console.log('[same-name backfill] another step is running'); return; }
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const raw = props.getProperty(SAME_NAME_BACKFILL_KEY);
+    const st = raw ? JSON.parse(raw) : null;
+    if (!st || st.done) return;
+
+    const toDate = s => new Date(s.replace(/\//g, '-') + 'T00:00:00Z');
+    const fmt = d => Utilities.formatDate(d, 'UTC', 'yyyy/MM/dd');
+    const cursor = toDate(st.cursor);
+    const lastDay = new Date(cursor.getTime() - 86400000);
+    let monthStart = new Date(Date.UTC(lastDay.getUTCFullYear(), lastDay.getUTCMonth(), 1));
+    if (monthStart < toDate(st.since)) monthStart = toDate(st.since);
+
+    const r = backfillSkippedSameNames(fmt(monthStart), st.cursor, false);
+    st.ticks++; st.messages += r.messages; st.uploaded += r.uploaded; st.renamed += r.renamed; st.errors += r.errors;
+
+    if (r.resumeBefore && toDate(r.resumeBefore) < cursor) {
+      st.cursor = r.resumeBefore;
+    } else if (r.resumeBefore) {
+      // No progress inside one step: step back a day rather than loop, and say so.
+      st.cursor = fmt(lastDay);
+      st.notes.push(`${fmt(lastDay)} may be incomplete (one step could not finish it)`);
+    } else {
+      st.cursor = fmt(monthStart);
+    }
+    if (toDate(st.cursor) <= toDate(st.since)) {
+      st.done = true;
+      st.finished = new Date().toISOString();
+    }
+    props.setProperty(SAME_NAME_BACKFILL_KEY, JSON.stringify(st));
+    console.log(`[same-name backfill] ${JSON.stringify(st)}`);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function clearSameNamesBackfill() {
+  PropertiesService.getScriptProperties().deleteProperty(SAME_NAME_BACKFILL_KEY);
+}
+
+function viewSameNamesBackfill() {
+  const raw = PropertiesService.getScriptProperties().getProperty(SAME_NAME_BACKFILL_KEY);
+  console.log(raw || 'no same-name backfill recorded');
+  return raw ? JSON.parse(raw) : null;
 }
 
 /**

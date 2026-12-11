@@ -1,6 +1,6 @@
 # Sonner — Instruction Shard
 
-Auto-loaded via `~/.claude/rules/sonner.md`, symlinked at session start by this
+Auto-loaded via `~/.claude/rules/sonner.md`, copied at session start by this
 plugin's `hooks/ensure-sonner.sh` — edit `instructions.md` in the source repo,
 never the copy in `rules/`.
 

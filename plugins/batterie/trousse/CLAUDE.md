@@ -119,7 +119,7 @@ The handoff contract (`HANDOFF-CONTRACT.md`) lives in bon — it specifies bon's
 
 ### Cross-Skill Routing
 
-- **Before running jq on `~/.claude/projects/**/*.jsonl`** → load `/transcripts` first. The CC JSONL schema has dragons (triple-duty user entries, streaming-duplicated message IDs, version-dependent fields). The skill carries the schema reference and drives the `deglacer` CLI (its own repo, spm1001/deglacer, shipped as a wheel inside the kit).
+- **Before running jq on `~/.claude/projects/**/*.jsonl`** → load `/transcripts` first. The CC JSONL schema has dragons (triple-duty user entries, streaming-duplicated message IDs, version-dependent fields). The skill carries the schema reference and drives the `deglacer` CLI (its source is this repo's `deglacer/`, merged in from spm1001/deglacer on 12 Dec 2026; shipped as a wheel inside the kit).
 - **Past session recall** → `/transcripts`; the `deglacer` CLI reads full transcripts.
 
 ## README skill table is generated

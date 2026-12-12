@@ -243,7 +243,7 @@ root. CI re-checks it on every push (fetching the canonical script from batterie
 raw main), so a stale table fails the build. If a table one-liner reads badly, fix the
 SKILL.md description (skill-forge), not the table.
 
-**Notes room:** `~/notes/practices/mise/` — the thinking half (usage discipline, field gotchas, what not to trust). Read it when the question is how we *use* this rather than how it works. (bon-jezahi, 2026-08-16)
+**Notes room:** `~/knowledge/sameer-home-kg/practices/mise` — the thinking half (usage discipline, field gotchas, what not to trust). Read it when the question is how we *use* this rather than how it works. (bon-jezahi, 2026-08-16)
 ## OAuth
 
 **In-app bootstrap (canonical):** `mise.do(operation="setup_oauth")` — opens a Mac browser at the consent screen, runs a detached subprocess listener on `localhost:3000`, saves the token via `save_token` (macOS: into the Keychain under `keychain_service()`, then the file is removed; elsewhere: the data-dir `token.json`). Returns immediately with the URL inline as a fallback. This is the path Cowork users hit; it's also the path the friendly error wrapper in `adapters/http_client.py` points at when the token is missing.

@@ -365,7 +365,7 @@ fi
 # the older of two interleaved closes — its For-Claudes-to-come never
 # synthesised, its Candidates never minted, nothing said so (the
 # two-interleaved-closes scenario, 11:00/12:30 — common-core design 2026-08-29).
-# Lines without a checkbox are legacy prior art (~/notes) and count as
+# Lines without a checkbox are legacy prior art (~/knowledge/sameer-home-kg) and count as
 # processed; a handoff in no ledger at all is covered by latest-wins only.
 UNPROCESSED_PATHS=""
 UNPROCESSED_MISSING=0

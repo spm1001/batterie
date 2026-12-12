@@ -44,7 +44,7 @@ A repeatable 5-phase review that gives the operator the shape of the estate: wha
 
 - **The open skill must be loaded** (it carries the bon CLI conventions) — the review uses `bon done` for closures
 - **`uv` in PATH** — audit_survey.py runs via `uv run --script` (no third-party dependencies)
-- **The repos you want reviewed are cloned** under `~/repos`, `~/Repos` or `~/notes` (plus `~/.claude` and `~/.dotfiles`, probed directly). The review covers this machine's clones.
+- **The repos you want reviewed are cloned** under `~/repos`, `~/Repos` or `~/knowledge/sameer-home-kg` (plus `~/.claude` and `~/.dotfiles`, probed directly). The review covers this machine's clones.
 
 ## Workflow: 5 Phases
 

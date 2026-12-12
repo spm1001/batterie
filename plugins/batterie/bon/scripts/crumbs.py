@@ -295,7 +295,7 @@ def handoff_dirs() -> list[str]:
     used as-is and refreshed by a detached child, so no session start pays
     for the walk except the very first.
     """
-    live = [str(p) for p in HOME.glob("*/handoffs")]   # ~/notes, ~/scratch
+    live = [str(p) for p in HOME.glob("*/handoffs")]   # ~/knowledge/sameer-home-kg, ~/scratch
     live += [str(p) for p in HOME.glob(".*/handoffs")]  # ~/.bon, ~/.claude, ~/.dotfiles
     live += [str(p) for p in (HOME / "repos").glob("*/*/handoffs")]
     live += [str(p) for p in (HOME / "knowledge").glob("*/handoffs")]  # a kg's repo-level pile

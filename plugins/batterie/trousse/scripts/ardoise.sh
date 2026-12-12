@@ -54,6 +54,33 @@ KEEP=false
 EXTRA_ENV=()
 PATH_PREPENDS=()
 
+# Which claude flags take a value. Read from claude's own --help, so a flag
+# Claude Code adds later passes through with its value without editing this
+# file: `<x>` marks a required value, `[x]` an optional one. Before this, an
+# unlisted value flag was passed bare and its value became the prompt, silently
+# (trousse-hohinu: --max-budget-usd 5; --effort high on 2026-12-12). The
+# built-in list is the floor when --help can't be read.
+REQ_VALUE_FLAGS=" --max-turns --output-format --system-prompt --tools --model --allowed-tools --allowedTools --append-system-prompt --permission-mode --effort --max-budget-usd --settings --fallback-model --mcp-config --add-dir --setting-sources --json-schema --input-format --session-id "
+OPT_VALUE_FLAGS=" --resume -r --debug -d "
+BOOL_FLAGS=" "
+HELP_READ=false
+if _help=$(claude --help 2>/dev/null) && [[ -n "$_help" ]]; then
+    HELP_READ=true
+    while read -r _line; do
+        read -r kind names <<< "${_line//,/ }"
+        case "$kind" in
+            "<") REQ_VALUE_FLAGS+="$names " ;;
+            "[") OPT_VALUE_FLAGS+="$names " ;;
+            *)   BOOL_FLAGS+="$kind $names " ;;
+        esac
+    done < <(printf '%s\n' "$_help" | sed -nE \
+        -e 's/^  ((-[a-zA-Z]), )?(--[A-Za-z0-9-]+(, --[A-Za-z0-9-]+)*) ([<[]).*/\5 \2 \3/p' \
+        -e 't' \
+        -e 's/^  ((-[a-zA-Z]), )?(--[A-Za-z0-9-]+(, --[A-Za-z0-9-]+)*)( {2,}.*)?$/\2 \3/p')
+else
+    echo "ardoise: warning: could not read 'claude --help'; using the built-in list of value flags" >&2
+fi
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -p|--print)
@@ -110,21 +137,25 @@ while [[ $# -gt 0 ]]; do
             USE_STDIN=true
             shift
             ;;
-        --max-turns|--output-format|--system-prompt|--tools|--model|--allowed-tools|--allowedTools|--append-system-prompt|--permission-mode)
-            if [[ $# -lt 2 ]]; then
-                echo "Error: $1 requires a value" >&2
-                exit 1
-            fi
-            CLAUDE_ARGS+=("$1" "$2")
-            shift 2
-            ;;
-        --dangerously-skip-permissions)
-            CLAUDE_ARGS+=("$1")
-            shift
-            ;;
         -*)
-            CLAUDE_ARGS+=("$1")
-            shift
+            if [[ "$1" == --*=* ]]; then
+                CLAUDE_ARGS+=("$1"); shift
+            elif [[ "$REQ_VALUE_FLAGS" == *" $1 "* ]]; then
+                if [[ $# -lt 2 ]]; then
+                    echo "Error: $1 requires a value" >&2
+                    exit 1
+                fi
+                CLAUDE_ARGS+=("$1" "$2"); shift 2
+            elif [[ "$OPT_VALUE_FLAGS" == *" $1 "* && $# -ge 2 && "$2" != -* && "$2" != *" "* ]]; then
+                # Optional value (--resume ID, --debug FILTER): take the next
+                # token only if it looks like a value, not a prompt (no spaces).
+                CLAUDE_ARGS+=("$1" "$2"); shift 2
+            else
+                if [[ "$HELP_READ" == true && "$OPT_VALUE_FLAGS$BOOL_FLAGS" != *" $1 "* ]]; then
+                    echo "ardoise: warning: '$1' is not in 'claude --help'; passing it through with no value" >&2
+                fi
+                CLAUDE_ARGS+=("$1"); shift
+            fi
             ;;
         *)
             if [[ "$PRINT_MODE" == true && -z "$PROMPT" ]]; then
@@ -140,6 +171,25 @@ while [[ $# -gt 0 ]]; do
 done
 
 START_DIR="${START_DIR:-/tmp}"
+
+# Warn: in print mode nobody answers a permission prompt, so tools that --tools
+# makes visible but nothing permits are refused, and the run still exits 0. On
+# 2026-12-12 54 search-eval runs had every WebSearch refused this way and
+# answered from memory. Only print mode: interactively the user can answer.
+if [[ "$PRINT_MODE" == true ]]; then
+    _tools_listed=false; _tools_permitted=false
+    for ((i = 0; i < ${#CLAUDE_ARGS[@]}; i++)); do
+        case "${CLAUDE_ARGS[$i]}" in
+            --tools) [[ -n "${CLAUDE_ARGS[$((i+1))]:-}" ]] && _tools_listed=true ;;
+            --tools=?*) _tools_listed=true ;;
+            --allowedTools|--allowed-tools|--allowedTools=*|--allowed-tools=*|--permission-mode|--permission-mode=*|--dangerously-skip-permissions)
+                _tools_permitted=true ;;
+        esac
+    done
+    if [[ "$_tools_listed" == true && "$_tools_permitted" == false ]]; then
+        echo "ardoise: warning: --tools without --allowedTools (or --permission-mode): in print mode nobody answers the permission prompt, so those tools will be refused" >&2
+    fi
+fi
 
 # Validate: print mode needs a prompt or stdin
 if [[ "$PRINT_MODE" == true && "$USE_STDIN" == false && -z "$PROMPT" ]]; then

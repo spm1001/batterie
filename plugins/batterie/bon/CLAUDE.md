@@ -285,7 +285,7 @@ commit → push, so teammates' clones converge with no git discipline. Engagemen
 self-gating: items.jsonl must be git-TRACKED (committing the board is the deliberate
 adoption step — fresh `bon init` boards and gitignored `.bon/` repos never sync), the
 branch needs a configured upstream, and `.bon/sync` containing `off` disables it
-(`~/notes` carries that marker: notes-sync owns every git write there; `BON_SYNC=off`
+(`~/knowledge/sameer-home-kg` carries that marker: notes-sync owns every git write there; `BON_SYNC=off`
 in the environment is the per-process override). Conflict semantics are
 two-tier (the second tier added after a live essayeur refutation, 2026-08-30): an
 IN-SESSION collision (this verb's change vs origin) is ONE loud refusal before
@@ -333,4 +333,4 @@ root. CI re-checks it on every push (fetching the canonical script from batterie
 raw main), so a stale table fails the build. If a table one-liner reads badly, fix the
 SKILL.md description (skill-forge), not the table.
 
-**Notes room:** `~/notes/practices/cohabiting-codebases/` — the pattern language this tool is the largest worked example of. (bon-jezahi, 2026-08-16)
+**Notes room:** `~/knowledge/sameer-home-kg/practices/cohabiting-codebases` — the pattern language this tool is the largest worked example of. (bon-jezahi, 2026-08-16)

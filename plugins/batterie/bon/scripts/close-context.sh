@@ -190,12 +190,12 @@ fi
 # Placement: immediately before the first ENTRY line at column 0 (newest
 # first); only a ledger with no entries yet takes the line after its header.
 # "After the first header paragraph" was the first version, and it landed
-# inside the multi-paragraph headers of ~/notes and mit-kg (essayeur, against
+# inside the multi-paragraph headers of ~/knowledge/sameer-home-kg and mit-kg (essayeur, against
 # copies of all 64 ledgers on tube).
 #
 # Which ledger: the handoff dir's own LEDGER.md; else the nearest ancestor
 # `handoffs/LEDGER.md` inside the same repo AND board — the walk stops at a
-# .git or a .bon/prefix, where lib-handoff's reader stops (~/notes keeps ONE ledger for
+# .git or a .bon/prefix, where lib-handoff's reader stops (~/knowledge/sameer-home-kg keeps ONE ledger for
 # every room, and says per-room ledgers would recreate the discovery problem),
 # written with the room label and a path relative to that ledger, the shape
 # its lines already use; else a new LEDGER.md in the handoff dir, created with
@@ -460,8 +460,8 @@ HANDOFF_DIR_SOURCE=""
 # Only for a launch with NO real board of its own (~, an owner bucket,
 # scratch). Inside a board the cwd walk already knows the room: step 3 has the
 # session declare its repo ROOT, so letting the breadcrumb win there moved a
-# room-launched session's handoff out of its room (~/notes/practices/... ->
-# ~/notes/handoffs), and a repo launch that drew down a card elsewhere would
+# room-launched session's handoff out of its room (~/knowledge/sameer-home-kg/practices... ->
+# ~/knowledge/sameer-home-kg/handoffs), and a repo launch that drew down a card elsewhere would
 # file there while BOARD MOTION still tallied the launch board against the
 # other dir's last handoff (essayeur, 2026-10-24). Roaming from a repo stays
 # the closer's judgement, per the skill's placement table.

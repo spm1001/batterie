@@ -137,6 +137,7 @@ sonner --list --name modha-7a    # one session, plus the line that jumps you to 
 sonner --list --json             # the full registry record per session, both seats — for scripts, not eyes
 sonner --no-spawn REPO "…"       # fail rather than start a session
 sonner REPO "…" --force-spawn    # repo held only by a deaf session: plant a socketed sibling anyway (audible, never default)
+sonner REPO "…" --sibling        # start a fresh session there even beside a live one, and ring only it: launch your successor
 sonner --host tube REPO "…"      # run the ring on another machine (also --wake, --list) — see Reaching another machine
 sonner REPO "…" --errand         # a one-off job: if this spawns, ask it to /close and hang up when done
 sonner REPO "…" --wait           # deliver, block until the session answers and goes idle, print its reply (--timeout S, default 600)

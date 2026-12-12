@@ -130,7 +130,7 @@ A Desktop session that makes sonner spawn on its own host gets one stderr line, 
 `SendMessage` addresses a *session*. `sonner` addresses a *repo*, which is usually what you mean, and it works whether or not anyone is home.
 
 ```bash
-sonner ~/repos/spm1001/infra "notes-sync deadman went red — infra-dokuze has the detail"
+sonner ~/repos/spm1001/infra "home-kg-sync deadman went red — infra-dokuze has the detail"
 sonner --name modha-7a "…"       # ring one session by registry name (repo too coarse)
 sonner --wake REPO               # just ensure a session exists — no message
 sonner --wake REPO --work        # same, on MIT work billing (claudev: Opus 5.5 on Vertex) — it gets an inbox

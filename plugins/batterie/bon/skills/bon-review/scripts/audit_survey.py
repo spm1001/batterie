@@ -74,11 +74,18 @@ def load_items_jsonl(bon_path: Path) -> list[dict]:
     """Load items from a .bon/items.jsonl file, deduping by last occurrence."""
     items = {}
     with open(bon_path) as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
             line = line.strip()
             if not line:
                 continue
-            item = json.loads(line)
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                # One bad line (a prose placeholder in a fixture repo, a merge
+                # marker) used to kill the whole estate survey. Name it, skip it.
+                print(f"WARNING: {bon_path}:{lineno} is not JSON, line skipped: "
+                      f"{line[:60]!r}", file=sys.stderr)
+                continue
             items[item["id"]] = item  # last wins (union merge dedup)
     return list(items.values())
 

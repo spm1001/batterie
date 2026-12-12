@@ -123,11 +123,18 @@ def _read_jsonl(path: Path) -> list[dict]:
     """Rows of a .bon JSONL file, last occurrence of an id wins (bon's own dedup)."""
     by_id: dict[str, dict] = {}
     with open(path) as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
             line = line.strip()
-            if line:
+            if not line:
+                continue
+            try:
                 item = json.loads(line)
-                by_id[item["id"]] = item
+            except json.JSONDecodeError:
+                # Name it and skip it rather than lose the whole estate's count.
+                print(f"WARNING: {path}:{lineno} is not JSON, line skipped: "
+                      f"{line[:60]!r}", file=sys.stderr)
+                continue
+            by_id[item["id"]] = item
     return list(by_id.values())
 
 

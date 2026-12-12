@@ -285,7 +285,7 @@ commit → push, so teammates' clones converge with no git discipline. Engagemen
 self-gating: items.jsonl must be git-TRACKED (committing the board is the deliberate
 adoption step — fresh `bon init` boards and gitignored `.bon/` repos never sync), the
 branch needs a configured upstream, and `.bon/sync` containing `off` disables it
-(`~/knowledge/sameer-home-kg` carries that marker: notes-sync owns every git write there; `BON_SYNC=off`
+(`~/knowledge/sameer-home-kg` carries that marker: home-kg-sync owns every git write there; `BON_SYNC=off`
 in the environment is the per-process override). Conflict semantics are
 two-tier (the second tier added after a live essayeur refutation, 2026-08-30): an
 IN-SESSION collision (this verb's change vs origin) is ONE loud refusal before

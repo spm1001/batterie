@@ -1,7 +1,7 @@
 # Changelog
 
 This plugin ships as part of the **Batterie de Savoir** suite and carries the
-single suite version — currently **2.34.16**.
+single suite version — currently **2.34.17**.
 
 What each plugin does and needs is in the marketplace README:
 

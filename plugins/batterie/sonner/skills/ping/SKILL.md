@@ -94,7 +94,11 @@ Sending carries the mirror duty: route work your own session was denied back to 
 
 ## Reach and limits
 
-**Cross-machine is reply-only for the tools.** A session here can answer a message that arrived from the Mac or from the web, and `SendMessage` cannot open that conversation. To start one on another host, use `sonner --host` (see *Reaching another machine*, below).
+**Cross-machine opening needs Remote Control at both ends.** Measured 12 Dec 2026 on CC 2.1.346, tube and kube, both signed in to claude.ai in the same organisation: a tube session started with `claude --remote-control` listed kube's Remote Control session in `ListAgents` (`kube-rc [0e10b3] · Remote Control · idle`, beside the account's cloud and offline Remote Control sessions), and `SendMessage` to it returned success with "not confirmed read". On kube it arrived as an ordinary peer message, `from bridge:session_…`. The control, a tube session without Remote Control, listed nothing from kube. Three things follow:
+
+- **Remote Control is claude.ai only**, so a session billed through Vertex, Bedrock or Desktop's third-party mode cannot open (or be opened) this way; neither can a session started without `--remote-control` or `/remote-control`. For those, and for any repo with nobody home, use `sonner --host` (see *Reaching another machine*, below).
+- **The far gate still decides.** kube had no `crossSessionInbound` set, and its session ran in auto mode while tube's ran in bypass, so the message was *held* ("the sending session's permission mode class doesn't match") until someone chose Deliver on kube's screen. The sender is told only that it went, so treat a cross-machine send as unconfirmed until the far session answers.
+- **The old reading** ("cross-machine is reply-only", measured on CC 2.1.226 in August) described sessions without Remote Control, which is still most of them on this estate.
 
 **There is no queue.** A message to a session that is not running is undeliverable — no store-and-forward, no retry. That is what `sonner` exists for.
 
@@ -104,7 +108,7 @@ Sending carries the mirror duty: route work your own session was denied back to 
 
 **A framing tag that does not survive Claude Code's round trip is discarded whole.** CC re-renders the `<cross-session-message>` attributes it parsed and drops the lot, silently, unless the bytes match — the receiver then sees "an unidentified session". sonner encodes `from` and cleans `from-name` to CC's grammar (a `--from` with an `@` or a space used to void it); if you hand-write a tag, keep `from` to `[A-Za-z0-9%:_/.-]`.
 
-**Plain text, same machine**, for anything you initiate.
+**Plain text**, for anything you initiate.
 
 ## Which route starts a new Claude
 
@@ -156,7 +160,7 @@ SONNER_DISABLED=1 sonner …       # every verb off, exit 6 — for a test bench
 | 1 | Not delivered | Safe to retry |
 | 6 | Nothing sent: sonner is switched off (`SONNER_DISABLED` is set, for a test bench) | Don't retry and don't route round it; the run is fenced on purpose |
 
-A delivered message never exits 1 or 6, so a script that retries only on 1 can't ring twice. `--wait` won't combine with `--all`. Measured 15 Nov 2026 with a real Claude in a sandbox: a cold spawn, a script caller, a ring queued behind a busy turn, and one absorbed mid-way through a tool turn all printed the right reply. `--host` worked once, tube → atelier into a fresh Paseo spawn, on 22 Nov 2026. Not yet measured: a receiver parked on a permission prompt (sonner-zarunu) and a Desktop receiver with the Mac asleep (sonner-kinasu).
+A delivered message never exits 1 or 6, so a script that retries only on 1 can't ring twice. `--wait` won't combine with `--all`. Measured 15 Nov 2026 with a real Claude in a sandbox: a cold spawn, a script caller, a ring queued behind a busy turn, and one absorbed mid-way through a tool turn all printed the right reply. `--host` worked once, tube → atelier into a fresh Paseo spawn, on 22 Nov 2026. A receiver parked on a permission prompt does not count as idle (measured 12 Dec 2026): `--wait` runs to its timeout unless someone answers the prompt, and the timeout line says so. Not measured: a Desktop receiver with the Mac asleep (dropped 12 Dec 2026, no Desktop left on the estate).
 
 Grammar honesty rules (all measured 2026-08-09): a ring lands on the session sitting *exactly* at the path before any deeper one, and a deeper one counts only inside the same git repo — a plain directory such as `~/repos` or `~` matches a session sitting exactly there or gets a fresh spawn, never a session in some repo below it (sonner-lumaki, 2026-09-30); a repo occupied by a live-but-deaf session (one with no inbox) is refused with an explanation, never doubled — `--force-spawn` is the one explicit way past that, and it says on stderr which deaf session it is spawning beside; `--list` shows the deaf so their repos never read as empty; and sonner works out which session is calling it — a socketed caller's name goes in `from` so replies route natively, while a deaf or absent caller gets `script:` plus a body footer telling the receiver **not to attempt a reply**. If a message you receive carries that footer, act on it or ignore it; there is nobody to answer.
 

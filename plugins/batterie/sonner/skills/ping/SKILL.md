@@ -149,7 +149,7 @@ SONNER_DISABLED=1 sonner …       # every verb off, exit 6 — for a test bench
 | Exit | Means | Do |
 |---|---|---|
 | 0 | The session went idle after your ring | Read stdout. It can be **empty**, with an `idle:` line on stderr saying why (no transcript found, or the turn had no text). Check stdout, not just the code |
-| 124 | Timed out; the message *was* delivered | Don't ring again: it is in the session's queue. Wait longer, or look at the session |
+| 124 | Timed out; the message *was* delivered | Don't ring again: it is in the session's queue. Wait longer, or look at the session. If stderr says it is *waiting for a person to answer a prompt*, waiting longer won't help: someone has to answer it |
 | 5 | Delivered, but no reply can come (the session exited or is unavailable) | Look at what it left; don't re-send blindly |
 | 3 | Held for that session's user to approve | Don't ring again; it waits |
 | 1 | Not delivered | Safe to retry |

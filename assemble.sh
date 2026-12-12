@@ -106,8 +106,11 @@ dragram:dragram
 # workshop repos can go private — batterie is the one public strand (Sameer:
 # "a spider web when it should be a rope"). The SessionStart hooks install from
 # these wheels; git+https survives only as a maintainer fallback. Repos listed
-# here but absent from COMPONENTS (deglacer, jeton) are cloned by assemble.yml,
+# here but absent from COMPONENTS (jeton) are cloned by assemble.yml,
 # whose clone list greps every `name:repo` line in this file — keep the shape.
+# A wheel_repo may name a subfolder of a component's repo (trousse/deglacer,
+# merged into trousse on 2026-12-12): the clone grep skips it, because the
+# component's own repo is already cloned, and build_wheels reads $SOURCE_DIR/<path>.
 # Hatchling wheels are reproducible, so an unchanged source rebuilds to the same
 # bytes and the ratchet stays quiet; a changed source is content drift like any
 # other and rides the suite bump.
@@ -116,7 +119,7 @@ bon:bon
 accomplis:accomplis
 passe:passe
 sonner:sonner
-trousse:deglacer
+trousse:trousse/deglacer
 mise-en-space:jeton
 "
 

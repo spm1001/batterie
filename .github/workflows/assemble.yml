@@ -52,7 +52,6 @@ jobs:
         env:
           DEPLOY_KEY_BATTERIE_DE_SAVOIR: ${{ secrets.BDS_DEPLOY_KEY }}
           DEPLOY_KEY_TROUSSE: ${{ secrets.TROUSSE_DEPLOY_KEY }}
-          DEPLOY_KEY_ARETE: ${{ secrets.ARETE_DEPLOY_KEY }}
           # bds-timule: the CLI sources, private once their wheels ship here.
           DEPLOY_KEY_BON: ${{ secrets.BON_DEPLOY_KEY }}
           DEPLOY_KEY_ACCOMPLIS: ${{ secrets.ACCOMPLIS_DEPLOY_KEY }}

@@ -8,8 +8,7 @@
 # three things a family session needs from them instead:
 #   1. writes the family shard, rules/family.md, every session start;
 #   2. syncs the engine's dependencies once, so the first MCP start is not a
-#      cold install racing its connect timeout (and, on a Mac, Coursier's —
-#      the Apple Mail component; elsewhere its server needs nothing);
+#      cold install racing its connect timeout;
 #   3. says, once per session, when there is no Google sign-in yet — and stays
 #      quiet when the engine will adopt the pre-kit mise-home token by itself.
 # Silent when all is well.
@@ -84,18 +83,6 @@ elif [ ! -d "$ENGINE/.venv" ]; then
     # Same extras as the server command, so the MCP start finds nothing to add.
     if ! "$UV_BIN" sync --project "$ENGINE" --extra extraction --quiet >"$SYNC_LOG" 2>&1; then
         ISSUES="${ISSUES}• The Google Workspace tools' dependencies failed to install (log: ${SYNC_LOG}). Retry with: uv sync --project \"$ENGINE\" --extra extraction\n"
-    fi
-fi
-
-# Coursier (Apple Mail) runs only on a Mac; sync its dependencies there for the
-# same reason as the engine's, and say nothing elsewhere: off a Mac its server
-# answers every call with one sentence saying so.
-COURSIER="$KIT_ROOT/coursier"
-if [ -n "$UV_BIN" ] && [ "$(uname -s)" = "Darwin" ] && [ -f "$COURSIER/pyproject.toml" ] && [ ! -d "$COURSIER/.venv" ]; then
-    SYNC_LOG="$HOME/.cache/family-kit/coursier-sync.log"
-    mkdir -p "$(dirname "$SYNC_LOG")"
-    if ! "$UV_BIN" sync --project "$COURSIER" --quiet >"$SYNC_LOG" 2>&1; then
-        ISSUES="${ISSUES}• The Apple Mail tool's dependencies failed to install (log: ${SYNC_LOG}). Retry with: uv sync --project \"$COURSIER\"\n"
     fi
 fi
 

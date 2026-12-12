@@ -185,10 +185,10 @@ FAMILY_OUT="${ASSEMBLE_FAMILY_OUT:-$BATTERIE_DIR/dist/family}"
 FAMILY_NAME="family"
 # Family-only components, vendored whole into plugins/family/<component>/ and
 # never into the public kit. Keep the `name:repo` line shape: assemble.yml's
-# clone list greps every such line in this file. coursier (Apple Mail, macOS
-# only) is for family mailboxes whose organisation blocks cloud connectors.
+# clone list greps every such line in this file. None today: coursier (Apple
+# Mail, macOS only) was the one, and left on 2026-12-12, unused for months
+# (Sameer); spm1001/coursier is archived. The loop below runs fine on an empty list.
 FAMILY_COMPONENTS="
-coursier:coursier
 "
 
 # The single suite version (bds-suwoho): one number stamped onto every

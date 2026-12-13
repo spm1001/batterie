@@ -223,7 +223,7 @@ jq -c 'select(.type=="cost-state")' FILE.jsonl | tail -1 \
 
 Three traps, each a way to quote a confidently wrong number:
 
-1. **It is the whole session, not a task.** It includes subagents and side calls that appear in no transcript: on six sessions measured, its output tokens exceeded main plus subagent transcripts by 1 to 5%. A session that did five things has one total.
+1. **It is the whole session, not a task, and a continuation carries its parent's spend** (see "Resumed, continued and forked sessions"; a plain `--resume` of the same id is unmeasured). It includes subagents and side calls that appear in no transcript: on six sessions measured, its output tokens exceeded main plus subagent transcripts by 1 to 5%. A session that did five things has one total.
 2. **Take the last entry; never sum them.** CC rewrites it as the session runs: 537 files carry two or more distinct entries, and the totals only grow (3,261 of 3,262 files). Most repeats are byte-identical.
 3. **`hasUnknownModelCost: true` means the total is short** (CC met a model it could not price). False on all 4,111 entries so far; if you ever see it true, don't quote the total.
 
@@ -297,7 +297,7 @@ Two measured cautions (2026-08-22, the handoff-routing analysis over 6,257 sessi
 | `api-request` (49,616) | `id`, `base`, `keep`, `tail`, `params`, `querySource`, `cacheControl`, `shapeHash`, `requestDigest`, `thread`, `timestamp`, `version`; `agentId` in subagent files | One per request. `id` is a local uuid, not the `requestId`; `base` is the previous request's `id`, `keep` how many of its messages were kept, `tail` the hashes of the messages added. `params` holds `model`, `betas`, `max_tokens`, `thinking`, `output_config` (effort), `context_management`, `speed`. The `assistant` entries that follow it in the file carry its `requestId`; nothing else links the two |
 | `api-request-blob` (46,084) | `hash`, `message` (`{role, content}`), `sessionId`; `agentId` in subagent files | The text of a message the transcript doesn't otherwise hold, by hash: system-prompt blocks (role `system`, 30,644), and the injected instructions (role `user`). No timestamp |
 | `api-request-shape` (3,260) | `shape` (`{system: [blocks], tools: [definitions]}`), `shapeHash`, `timestamp`, `version` | The system prompt and tool list sent, written when they change |
-| `api-request-route` (3,284, CC ~2.1.327+) | `provider`, `credential` | The billing route: `anthropic/login`, `vertex/cloud`, or `unrecorded/unrecorded`. Written repeatedly, not once per request. It agreed with the `requestId` prefix in every session that had both (154) |
+| `api-request-route` (3,284, CC ~2.1.327+) | `provider`, `credential` | The billing route: `anthropic/login`, `vertex/cloud`, or `unrecorded/unrecorded`. Written repeatedly, not once per request, in the sessions measured. It agreed with the `requestId` prefix in every session that had both (154) |
 | `session-owner` (5,372) | `accountUuid`, `organizationUuid`, `via` (e.g. `login`, sometimes absent) | Which account and organisation the session ran as |
 | `tools-used` (2,028) | `tools` (names) | The running list of tools the session has called |
 

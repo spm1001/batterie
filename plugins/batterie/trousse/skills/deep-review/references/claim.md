@@ -20,6 +20,8 @@ Your job is to REFUTE the claim if you can.
 - **Re-measure the headline fact through an independent reading path.** Not the author's helper, regex or summary: your own probe against the raw artefact. When the claim is "the check was seen red first", rebuild the pre-fix state from git history and confirm the fixture pins the exact behaviour that changed, not an adjacent truth.
 - **Attack the falsifier explicitly** when the brief carries one. A close that meets every done-criterion can still fail its falsifier.
 - **Hunt vacuous checks**: a fixture that passes without the fix, a probe never run against a known positive, a failure mode that could not have appeared, a limit tested against today's inputs.
+- **A null is a claim about the instrument.** Before accepting "X is absent", ask what would have had to happen for X to show up, and whether the probe could have seen it. An empty search, a truncated preview or a `null` from a missing key all look like answers.
+- **Transcripts echo.** A transcript that discusses a marker contains the marker in its own tool output; read session logs structurally (entry types, fields, timestamps), never by substring.
 - **Check the scope survived.** A claim measured on one machine, one case or one version, written up without that scope, is a defect even when every word is true.
 - **Check the record matches the work.** The note, commit message or handoff that will carry this claim forward should say what was verified and what was not.
 

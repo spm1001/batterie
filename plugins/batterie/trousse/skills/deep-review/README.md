@@ -1,6 +1,6 @@
 # deep-review — one cold checker, four modes
 
-Since Dec 2026 deep-review routes four kinds of cold check to one agent, `batterie:essayeur` (in this plugin's `agents/`): **change** (a diff, through the three Titan lenses below), **repo** (a whole codebase, measured then graded; was the MIT kit's `codebase-health`), **claim** (work said to be done, against its falsifier) and **record** (a handoff or doc, read as its next reader). The last two were separate agents, `essayeur` and `cold-reader`, in Sameer's personal kit.
+deep-review routes four kinds of cold check. **Change** (a diff, through the three Titan lenses below) goes to a plain general-purpose reviewer with the lens files pasted in; it beat the essayeur agent on cost and matched it on catches (Dec 2026). The other three go to one agent, `batterie:essayeur` (in this plugin's `agents/`): **repo** (a whole codebase, measured then graded; was the MIT kit's `codebase-health`), **claim** (work said to be done, against its falsifier) and **record** (a handoff or doc, read as its next reader). The last two were separate agents, `essayeur` and `cold-reader`, in Sameer's personal kit.
 
 ## Change mode: the Titans
 
@@ -38,7 +38,7 @@ The three lenses form a largely MECE set: memory catches what the change broke, 
 
 ```
 deep-review/
-├── SKILL.md              # Router: pick the mode, dispatch batterie:essayeur
+├── SKILL.md              # Router: pick the mode, dispatch the checker
 ├── scripts/metrics.py    # Repo mode, stage 1 (stdlib only)
 └── references/
     ├── change.md         # Change mode: caller and reviewer halves

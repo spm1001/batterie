@@ -1,6 +1,6 @@
 # Change mode — a diff before it ships
 
-One fresh reviewer, three lenses, one synthesis. The reviewer is a `batterie:essayeur` subagent so that it reads the change cold; it holds all three lens briefs itself rather than splitting them across three agents.
+One fresh reviewer, three lenses, one synthesis. The reviewer is a plain `general-purpose` Opus subagent, so that it reads the change cold, with this file's reviewer part and both lens files pasted into its prompt; it holds all three lens briefs itself rather than splitting them across three agents. It is deliberately not `batterie:essayeur`, which handles deep-review's other modes: on our regression test the plain reviewer did as well for half the price ("Why this shape", below).
 
 ## For the caller
 
@@ -43,19 +43,20 @@ If scope is unclear, ask. Don't review the entire codebase by accident.
 
 ### Dispatch the reviewer
 
-Launch **one** Agent call:
+Read this file's "For the reviewer" part, [REVIEWERS.md](REVIEWERS.md) and [SYNTHESIS.md](SYNTHESIS.md), then launch **one** Agent call with all three pasted in verbatim:
 
 ```
 Agent(
-  subagent_type: "batterie:essayeur",
+  subagent_type: "general-purpose",
+  model: "opus",
   description: "deep-review of [scope]",
-  prompt: "MODE: change\n[scope: files, diff command or commit range]\n[context: what the change was for, goals, lifespan]"
+  prompt: "[this file's 'For the reviewer' part]\n\n[REVIEWERS.md]\n\n[SYNTHESIS.md]\n\n[scope: files, diff command or commit range]\n[context: what the change was for, goals, lifespan]"
 )
 ```
 
-The agent runs on Opus and reads this file's "For the reviewer" part itself, with [REVIEWERS.md](REVIEWERS.md) and [SYNTHESIS.md](SYNTHESIS.md), so you do not paste the briefs in. It works through the change once per lens, Mnemosyne first, writes each lens's review in its template, then the synthesis.
+This is the form the Nov 2026 test measured. The reviewer works through the change once per lens, Mnemosyne first, writes each lens's review in its template, then the synthesis.
 
-If `batterie:essayeur` does not resolve (a session that started before the plugin updated: `/reload-plugins` registers it), fall back to `subagent_type: "general-purpose"`, `model: "opus"`, and paste this file's reviewer part, both reference files and "Review only: do not edit, write or commit anything" into the prompt. That is the form the Nov 2026 test measured (with the lens files of the day pasted in); its November reviews, re-judged in Dec 2026 beside the essayeur, caught 28 and 27 of 42 against 25 and 24, at half the cost (below).
+A `general-purpose` agent has Edit and Write, so the "Review only" line in the reviewer part is the only thing keeping it off the change; keep that line when you paste. (`batterie:essayeur` has no write tools, but as the change reviewer it cost twice as much and caught a few fewer: below.)
 
 ### Collect the output
 
@@ -72,7 +73,7 @@ Findings feed `/close`: critical issues into "Now" (fix before closing), lower p
 
 ### Why this shape
 
-**Why the reviewer is the essayeur, and what it costs (Dec 2026).** Since 13 Dec 2026 the reviewer is `batterie:essayeur`, reading the lens files itself under a prompt that adds a refute-first core and a method section. Re-measured the same day on the same 78 commits, two runs, with a fresh blind panel judging it beside the reviewer it replaced (a `general-purpose` Opus reviewer with the lens files inlined): the essayeur caught 25 and 24 of the 42 known regressions, the old reviewer 28 and 27. Every comparison leaned the old reviewer's way (5 to 2 on regressions either caught in some run) but none was near significant (p = 0.45), and the gap is the size of the wobble between two runs of one arm; caught-or-near was level. On ordinary commits it raised 8.0 findings against 8.4, about 6% fewer judged false, and its critical and warning findings were cleaner (about 22% fewer false). It costs about twice as much and takes longer: a median $0.75–0.92 and 160 s a review against $0.37–0.47 and 96 s, from a median of 17–18 tool calls. The figures in the paragraphs below were measured on the old reviewer and are kept as the history of the shape. Evidence: banc `regression-dig/review-test/RESULTS-essayeur-2026-12.md` (trousse-dociwa).
+**Why a plain reviewer, not the essayeur (Dec 2026).** On the morning of 13 Dec 2026 the reviewer became `batterie:essayeur`, reading the lens files itself under a prompt that adds a refute-first core and a method section. Measured the same day on the same 78 commits, two runs, with a fresh blind panel judging it beside the plain `general-purpose` reviewer it had replaced: the essayeur caught 25 and 24 of the 42 known regressions, the plain reviewer 28 and 27. Every comparison leaned the old reviewer's way (5 to 2 on regressions either caught in some run) but none was near significant (p = 0.45), and the gap is the size of the wobble between two runs of one arm; caught-or-near was level. On ordinary commits it raised 8.0 findings against 8.4, about 6% fewer judged false, and its critical and warning findings were cleaner (about 22% fewer false). It cost about twice as much and took longer: a median $0.75–0.92 and 160 s a review against $0.37–0.47 and 96 s, from a median of 17–18 tool calls. Neither reviewer catches what only running the code shows (a phone layout, a radio, another program's environment); the nine regressions no run of either caught were all of that kind or buried in large rewrites. So change mode went back to the plain reviewer that afternoon (Sameer, 13 Dec 2026): as simple, half the price, and if anything slightly better. The trade is the write tools, above. The essayeur keeps repo, claim and record checks. Evidence: banc `regression-dig/review-test/RESULTS-essayeur-2026-12.md` (trousse-dociwa).
 
 **Why these three?** Memory catches what the change broke. Craft ensures current quality. Foresight protects future-you. Small overlaps are fine — they're perspectives, not partitions.
 
@@ -80,11 +81,11 @@ Findings feed `/close`: critical issues into "Now" (fix before closing), lower p
 
 **Why one reviewer, not three (Nov 2026).** Until batterie 2.26 the three lenses ran as three parallel subagents over the same diff, with the orchestrator synthesising. Anthropic's guidance on folding subagents back into one loop says to split agents by *context* (independent research paths, a verifier that must not share the author's view), not by *problem type*, because splitting by problem type hands the same material to three readers and loses detail at every handoff. A blind test put both forms over the same 78 commits (39 carrying 42 known regressions, 39 ordinary), two runs each, scored by two blind judges with the later history in hand. One reviewer holding all three briefs caught 28 and 27 of the 42 regressions; the three-agent triad caught 27 and 28, a tie inside run-to-run noise. On ordinary commits the single reviewer raised a third fewer findings (8.4 against 12.6 per commit), and the cut fell on false ones: the same ~38 real findings, about 260 false against 418. It cost $0.42 a review against $1.49, and finished in 96 s against 137 s. Mnemosyne's output was the same size either way; what shrank was Metis and Prometheus, by about 40%. The test grades regressions only, so whether the trimmed craft and foresight notes mattered is unmeasured. The one split that stays is by context: the reviewer is still a fresh subagent, because the session that wrote the change can only establish that the change agrees with itself. Evidence: banc `regression-dig/review-test/RESULTS-fold-2026-11.md`.
 
-**Why not Anthropic's `/code-review` for the regression lens (Dec 2026).** Run over the same 78 commits at medium effort, twice, with the same blind judges, `/code-review` caught 21 and 23 of the 42 known regressions against 28 and 28 for the reviewer the essayeur replaced. Where they differed that reviewer was ahead 8 to 2 (p = 0.11: one-directional, not proven at this size), and `/code-review` was a little quieter and cheaper. Mnemosyne's focus list was written from these same regressions, so her edge on new code is probably smaller. Evidence: banc `regression-dig/review-test/RESULTS-codereview-2026-12.md`.
+**Why not Anthropic's `/code-review` for the regression lens (Dec 2026).** Run over the same 78 commits at medium effort, twice, with the same blind judges, `/code-review` caught 21 and 23 of the 42 known regressions against 28 and 28 for this reviewer. Where they differed this reviewer was ahead 8 to 2 (p = 0.11: one-directional, not proven at this size), and `/code-review` was a little quieter and cheaper. Mnemosyne's focus list was written from these same regressions, so her edge on new code is probably smaller. Evidence: banc `regression-dig/review-test/RESULTS-codereview-2026-12.md`.
 
 ### Observed Cost
 
-In the Dec 2026 re-measure on 78 real commits (Opus 5.5 on Vertex), the essayeur took a median of $0.75–0.92 and 160 s per commit. Before it, the `general-purpose` reviewer holding all three lenses took $0.42 and 96 s (Nov 2026), and the three-agent form before that $1.49 and 137 s. Mnemosyne's pass costs most where the changed code is widely used, because she traces outward to callers and consumers.
+In the Nov 2026 test on 78 real commits (Opus 5.5 on Vertex), this reviewer took a median of $0.42 and 96 s per commit. The two forms it beat: the three-agent triad took $1.49 and 137 s (Nov 2026), and `batterie:essayeur` $0.75–0.92 and 160 s (Dec 2026). Mnemosyne's pass costs most where the changed code is widely used, because she traces outward to callers and consumers.
 
 If the reviewer seems to be looping, it usually indicates unclear scope — consider interrupting and re-scoping rather than waiting it out.
 
@@ -96,14 +97,14 @@ If the reviewer seems to be looping, it usually indicates unclear scope — cons
 | Skip synthesis | Three reports, no action | Always synthesize findings |
 | Splitting the lenses across three agents again | Three times the cost, half again the findings, no extra catches (Nov 2026 test) | One reviewer, three passes |
 | Reviewing in the authoring session | It can only find that the change agrees with itself | A fresh subagent, always |
-| Reading only the last message of a headless (`claude -p`) run | The harness backgrounds some dispatches and not others. A backgrounded essayeur's report arrives as its last streamed message and the orchestrator may end on a one-line note; a foreground one arrives only inside the Agent tool result (89 and 67 of 156 scripted runs in the Dec 2026 test; 12 of 156 lost syntheses in the Nov 2026 three-agent test) | Capture with `--output-format stream-json --verbose` and take the report from whichever place it landed: the Agent tool result, or the last message carrying the subagent's `parent_tool_use_id` |
+| Reading only the last message of a headless (`claude -p`) run | The harness backgrounds some dispatches and not others. A backgrounded reviewer's report arrives as its last streamed message and the orchestrator may end on a one-line note; a foreground one arrives only inside the Agent tool result (89 and 67 of 156 scripted runs in the Dec 2026 test; 12 of 156 lost syntheses in the Nov 2026 three-agent test) | Capture with `--output-format stream-json --verbose` and take the report from whichever place it landed: the Agent tool result, or the last message carrying the subagent's `parent_tool_use_id` |
 | Ignore partial failures | Miss perspectives | Say which lens is missing, proceed with the rest |
 | Review before work is "done" | Premature review | Complete the feature first |
 | Every finding read at equal weight | Real breaks drown in notes | Mnemosyne's Findings first, then her Unresolved, then the rest |
 
 ## For the reviewer
 
-You are reviewing a change through three lenses. Read [REVIEWERS.md](REVIEWERS.md) (all three briefs and its "Holding three lenses" paragraph) and the synthesis instructions in [SYNTHESIS.md](SYNTHESIS.md), both beside this file, then work through the change once per lens, Mnemosyne first. Review only: do not edit, write or commit anything.
+You are reviewing a change through three lenses. Read [REVIEWERS.md](REVIEWERS.md) (all three briefs and its "Holding three lenses" paragraph) and the synthesis instructions in [SYNTHESIS.md](SYNTHESIS.md), both pasted below this part (or beside this file, if you were given paths), then work through the change once per lens, Mnemosyne first. Review only: do not edit, write or commit anything, and write no scratch files (read an old version with `git show REV:path`, to the screen).
 
 ### The triad
 

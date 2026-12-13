@@ -12,7 +12,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Agent]
 
 Good checking is a fresh Claude, reading cold, trying to refute rather than help, re-measuring through its own probe, and citing the command it ran and the value it saw. The session that made something can only establish that it agrees with itself; a reader without that context finds what the author cannot, and that is position, not ability.
 
-This skill routes a check to the right mode. The checker itself is one agent, **`batterie:essayeur`**, which ships in this plugin: its prompt holds what every mode shares (cold, refute, own probe, cite, plausible for the unsettled, a budget line), and it reads its mode's file itself. So a dispatch is short: name the mode, give the scope.
+This skill routes a check to the right mode. Three modes go to one agent, **`batterie:essayeur`**, which ships in this plugin: it has no write tools, its prompt holds what those modes share (cold, refute, cite, plausible for the unsettled, a budget line), and it reads its mode's file itself. So a dispatch is short: name the mode, give the scope. **Change mode is the exception:** a plain `general-purpose` reviewer with the lens files pasted in caught as many regressions for half the price (Dec 2026), so [references/change.md](references/change.md) dispatches that instead.
 
 ## When to use
 
@@ -39,7 +39,7 @@ Agent(
 )
 ```
 
-One agent per check, except claim mode, which splits a large close into one narrow essayeur per axis because a do-everything brief overflows and dies before reporting. The agent runs on Opus with Read, Grep, Glob and Bash, and reports without editing.
+One agent per check (change mode's is the plain reviewer its file shows), except claim mode, which splits a large close into one narrow essayeur per axis because a do-everything brief overflows and dies before reporting. The agent runs on Opus with Read, Grep, Glob and Bash, and reports without editing.
 
 **If the type does not resolve**, the session started before this plugin version arrived: `/reload-plugins` registers it live. Failing that, dispatch `subagent_type: "general-purpose"`, `model: "opus"`, and paste the mode file's reviewer part into the prompt with "Review only: do not edit, write or commit anything."
 
@@ -76,7 +76,7 @@ These cover the four checks this estate runs, not every check worth running; for
 
 | Pattern | Problem | Fix |
 |---------|---------|-----|
-| Checking in the authoring session | It can only find that the work agrees with itself | A fresh `batterie:essayeur`, always |
+| Checking in the authoring session | It can only find that the work agrees with itself | A fresh subagent, always: the essayeur, or change mode's plain reviewer |
 | Vague scope | The checker loops or sweeps | An explicit file list, commit range or artefact path |
 | One claim-mode essayeur for a whole large close | Overflows and dies before reporting | One narrow essayeur per axis |
 | Pasting a record's text instead of its path | Proofreading, not verification | Give the path; let it check the claims against the estate |

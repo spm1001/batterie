@@ -214,6 +214,15 @@ scripts/package_skill.py <skill-path> [output-dir]
 
 Creates `.skill` file (zip format) for distribution.
 
+### Prove: how a run ends
+
+**A write-mode run ends on evidence someone else can re-run, never on its own account of what it did.** It changed a file other sessions load, so "edited and linted" from the session that edited is the claim, not the proof. End with one of two things:
+
+1. **The observable check, with its output:** the lint and score lines as printed, and a read of the skill by a session that did not edit it. Skill frontmatter and body are cached per session, so the editing session cannot see its own edit land: a probe-mode run (`references/probe.md`) with the plugin loaded from the edited tree (`claude --plugin-dir`), asked the question the edit was for, is the read that counts. For a shipped skill, the published copy in the plugin cache.
+2. **Or the sentence "not proven, because <reason>"**, when the check could not run (no login for a probe, a skill that only loads on another surface). That is an honest ending; a confident summary in its place is not.
+
+Probe mode has its own Prove step, in `references/probe.md`.
+
 ## Quality Checklist
 
 ### Structure
@@ -251,6 +260,7 @@ Creates `.skill` file (zip format) for distribution.
 - [ ] Verification/validation included
 - [ ] For any skill that writes: which actions are safe to repeat, and what to look at before re-issuing one that isn't (`tailnet-acl`'s exit 3, mise's write table) — a timeout does not say whether the write landed
 - [ ] Quick reference for common operations
+- [ ] A skill that changes things outside the session (files others load, a server, a sandbox) ends with a Prove step: the re-runnable check and its output, or "not proven, because …" (OpenClaw's custodian shape, Gather → Mutate → Repair → Prove; trousse-jolaha)
 - [ ] Recipes don't silently narrow attention — enumerated read-lists are marked as floors ("sweep everything; these are where the gold usually sits") or preceded by an explicit sweep step; a skill's map becomes the model's blind spots (skilled runs read 0% of an unlisted inbox that bare runs read 100% — accomplis coaching eval, 2026-08-05; register-principles P9)
 
 ### Discovery

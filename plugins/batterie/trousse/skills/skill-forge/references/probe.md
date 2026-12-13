@@ -154,4 +154,13 @@ Claude Code reads config from `$HOME/.claude.json`, not directly from `$HOME/.cl
 | `--allow-home-cwd` to get past the refusal "just this once" | The probe is no longer blank, and nothing in its output says so | Copy the world to `/tmp` |
 | Setting either sync key to `true` in a sandbox's `settings.json` | ardoise leaves a key you set alone, so the sync comes back | Leave both keys to ardoise |
 
+## Prove: how a probe run ends
+
+A probe creates a sandbox holding a copy of your login, so it ends by showing two things rather than asserting them:
+
+- **It was bare:** the init event's `slash_commands` holds no user skill names, and no `hook_started` events come before it (read them from `--output-format stream-json --verbose`, or the saved transcript).
+- **Nothing was left behind:** `find /tmp -maxdepth 3 -path '*/.claude/.credentials.json' 2>/dev/null` lists no sandbox from this run (a default sandbox is a `mktemp -d` dir, so look for the login, not a name). A `--home` or `--keep` sandbox is left on purpose: say its path, and that it holds a copy of your login. Checked 13 Dec 2026: the find lists a `--keep` sandbox and nothing after three default runs.
+
+If either could not be checked, say so in those words.
+
 This covers the leaks found so far, not every leak. When a probe's answer surprises you, read its init event before trusting it.

@@ -44,6 +44,8 @@ skills/open/SKILL.md     # /open: a short router that picks the mode
 skills/open/references/  # board.md (ritual, roaming, draw-down), front-door.md (the aboyeur),
                          # topic-mode.md, commands.md (filing/editing/CLI)
 hooks/front-door-nudge.* # the front door's mid-turn reminder (see below)
+skills/transcripts/      # /transcripts: reading past sessions (deglacer + the JSONL schema)
+deglacer/                # the transcript parser: its own uv project, wheel and tests (see below)
 ```
 
 ## Module Dependencies
@@ -325,12 +327,23 @@ timestamps rather than commit order. Never hand-edit the board to recover one.
 | Where handoffs/understanding.md resolve (READ+WRITE share this) | `scripts/lib-handoff.sh` |
 | Test bon-read.sh | `tests/test_bon_read.py` |
 | Crumb list: unclosed sessions shown at session start (scanner, cache, `--dismiss`) | `scripts/crumbs.py` (section 2a of `open-context.sh`; tests `tests/test_crumbs.py`) |
+| Parse or search transcripts (the deglacer library and CLI) | `deglacer/CLAUDE.md` (module map, conventions), `skills/transcripts/` |
 
 
 
 ## /open is a router; the front door lives here (bon-libuti, 13 Dec 2026)
 
 Sameer, 12 Dec 2026: "bon owns the front door". `skills/open/SKILL.md` is a short router (keep it under about 120 lines) that picks one mode from the launch folder and the first message, and each mode's detail is a reference file read only when that mode runs: `board.md` (the ritual inside a repo, roaming, draw-down), `front-door.md` (the aboyeur: launched outside any work home, it answers quick asks and launches the rest into briefed chats), `topic-mode.md`, and `commands.md` (read before any bon CLI write). Until 13 Dec the front door was batterie-de-savoir's `aboyeur` skill and the two handed to each other by launch folder. "aboyeur" stays the role's name in the text (the nudge hook, Sameer's vocabulary). Organisation and personal layers (`mit:opener`, `sameer:opener`) open their descriptions "Layer on batterie:open (front door)". Why a router and not one long file: folded whole, open would have been about 74 KB, and every launch would read both modes.
+
+## Transcripts: the skill and deglacer live here (estate-mojiti, 13 Dec 2026)
+
+`skills/transcripts/` (the `batterie:transcripts` skill) and `deglacer/` (the parser it drives) moved here from trousse on 13 Dec 2026, so trousse holds only checking skills and the whole session lifecycle, from reading old sessions to closing new ones, sits in one component. The reading that lost: deglacer as its own batterie component, which would have meant a new private repo, a deploy key and a COMPONENTS entry, the opposite of the kits programme's fewer, bigger homes.
+
+- **deglacer is its own uv project inside this repo** (`deglacer/pyproject.toml`, requires-python >=3.11, stdlib only). bon's root pytest does not collect it; run `cd deglacer && uv run --group dev pytest`. CI runs it as a separate `deglacer` job on 3.11 and 3.14.
+- **Its wheel ships in this component**: `assemble.sh`'s WHEELS carries `bon:bon/deglacer`, so the kit holds `bon/wheels/bon-*.whl` and `bon/wheels/deglacer-*.whl` side by side. Every wheel glob in the suite names its package (`ensure-bon.sh` globs `bon-*.whl`), so the second wheel is safe; keep it that way.
+- **deglacer is never installed unasked**: the update skill and `publish.py` reinstall it only where `command -v deglacer` already finds it.
+- **Before running jq on `~/.claude/projects/**/*.jsonl`, load `/transcripts`.** The schema has dragons (triple-duty user entries, streaming-duplicated message IDs, version-dependent fields); the skill carries the schema reference and the commands.
+- History: `git log -- deglacer/` reaches back to the 12 Dec merge into trousse; deglacer's earlier history is in trousse's merge `d51b24f` and the archived spm1001/deglacer.
 
 ## The front-door nudge (`hooks/front-door-nudge.py`)
 

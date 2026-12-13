@@ -69,10 +69,10 @@ Every `--entries` row carries `i` (the raw line number, so `sed -n "${i}p" FILE`
 `deglacer` is the CC JSONL extraction CLI, installed as a uv tool. Use it instead of raw jq for structured extraction.
 
 ```bash
-# Install (once) — from the wheel trousse ships, two levels above this skill's
+# Install (once) — from the wheel bon ships, two levels above this skill's
 # base directory (the path the harness prints when the skill loads):
 uv tool install <skill-base-dir>/../../wheels/deglacer-*.whl
-# Maintainer fallback (private repo, needs GitHub credentials): ~/repos/spm1001/trousse/deglacer
+# Maintainer fallback (private repo, needs GitHub credentials): ~/repos/spm1001/bon/deglacer
 ```
 
 ### Commands

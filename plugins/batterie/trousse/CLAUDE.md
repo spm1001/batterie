@@ -1,12 +1,12 @@
 # trousse — Project Context
 
-Trousse is a **skill drawer** for Claude Code — a tight set of general-purpose SKILL.md files that teach Claude specialized workflows (code review, skill authoring, session-history parsing, context isolation).
+Trousse is a **skill drawer** for Claude Code — a tight set of general-purpose SKILL.md files that teach Claude specialized workflows (code review, skill authoring, context isolation).
 
 It does NOT own session lifecycle hooks or scripts. Those belong to [bon](https://github.com/spm1001/bon), which owns the full session protocol (hooks, handoffs, briefings, tactical tracking).
 
 ## Skill homes — what belongs in trousse
 
-Public trousse is a **tight, general-purpose knife-roll**: skills a stranger on the internet would genuinely seek out. Public status is *earned*, not the default — most skills belong elsewhere. Today it holds three: `skill-forge`, `deep-review`, `transcripts`, plus one agent, `essayeur`.
+Public trousse is a **tight, general-purpose knife-roll**: skills a stranger on the internet would genuinely seek out. Public status is *earned*, not the default — most skills belong elsewhere. Today it holds two: `skill-forge` and `deep-review`, plus one agent, `essayeur`.
 
 **The home test now lives in skill-forge** ("Where a Skill Lives — and Adding to One You Don't Own", moved there 24 Oct 2026), because every Claude writing a skill loads skill-forge first and almost none reads this file. On this estate the three homes are the public kit (`batterie@batterie`, sourced here and in the sibling repos), the team kit ([`ITV/mit-kit`](https://github.com/ITV/mit-kit), plugin `mit`), and Sameer's personal kit ([`spm1001/sameer-kit`](https://github.com/spm1001/sameer-kit), plugin `sameer`). A personal skill that adds to a team or public one is a **layer**: same name, a description starting "Layer on `<kit>:<name>`", and the base loads any declared layer (first instance: `mit:inbox-clean` with `sameer:inbox-clean`, 24 Oct 2026; rule in mit-kit's CLAUDE.md, naming section).
 
@@ -56,11 +56,11 @@ The plugin system discovers skills from `skills/*/SKILL.md` — no hooks, no set
 - `user-invocable: false` for skills loaded programmatically (companion skills)
 - Reference files live in `references/` subdirectory, linked from main SKILL.md
 
-### Current Skills (3)
+### Current Skills (2)
 
-deep-review, skill-forge, transcripts
+deep-review, skill-forge
 
-The 27 Sep 2026 rename (5eab669) made titans `deep-review`, ardoise `fresh` and deglacer `transcripts`, retired the `review` alias, and moved hublot to sameer-kit as `claude-tmux`. On 13 Dec 2026 `fresh` folded into skill-forge as its probe mode (`skills/skill-forge/references/probe.md`; estate-gofuko, trousse-haletu); `scripts/ardoise.sh` stays here as the engine probe mode drives. Measuring whether a skill helps is a separate personal skill, `sameer:banc`. No commands. See "Skill homes" above for where everything else went.
+The 27 Sep 2026 rename (5eab669) made titans `deep-review`, ardoise `fresh` and deglacer `transcripts`, retired the `review` alias, and moved hublot to sameer-kit as `claude-tmux`. On 13 Dec 2026 `fresh` folded into skill-forge as its probe mode (`skills/skill-forge/references/probe.md`; estate-gofuko, trousse-haletu); `scripts/ardoise.sh` stays here as the engine probe mode drives. On 13 Dec 2026 `transcripts` and its CLI, deglacer, moved to bon with their history (estate-mojiti), so trousse holds only checking skills. Measuring whether a skill helps is a separate personal skill, `sameer:banc`. No commands. See "Skill homes" above for where everything else went.
 
 ### Deep Review and the essayeur agent
 
@@ -120,8 +120,7 @@ The handoff contract (`HANDOFF-CONTRACT.md`) lives in bon — it specifies bon's
 
 ### Cross-Skill Routing
 
-- **Before running jq on `~/.claude/projects/**/*.jsonl`** → load `/transcripts` first. The CC JSONL schema has dragons (triple-duty user entries, streaming-duplicated message IDs, version-dependent fields). The skill carries the schema reference and drives the `deglacer` CLI (its source is this repo's `deglacer/`, merged in from spm1001/deglacer on 12 Dec 2026; shipped as a wheel inside the kit).
-- **Past session recall** → `/transcripts`; the `deglacer` CLI reads full transcripts.
+- **Reading or searching past sessions, or running jq on `~/.claude/projects/**/*.jsonl`** → `/transcripts`, which lives in bon with its CLI, deglacer, since 13 Dec 2026 (estate-mojiti).
 
 ## README skill table is generated
 

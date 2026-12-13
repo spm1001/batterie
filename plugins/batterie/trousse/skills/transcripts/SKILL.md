@@ -42,7 +42,7 @@ Anything the table below doesn't name is new, not impossible. Sample its keys (`
 
 ## Which command for which question
 
-Every `--entries` row carries `i` (the raw line number, so `sed -n "${i}p" FILE` shows the original), `ts`, `kind` (`human` / `tool_result` / `meta` / `assistant` / `system:<subtype>` / `attachment:<type>` / the raw type), and every other top-level key of the raw entry passed through flat, so a jq written for the raw file keeps working minus the `.message` wrapper. Commands verified against deglacer 0.7.0 on 13 Dec 2026.
+Every `--entries` row carries `i` (the raw line number, so `sed -n "${i}p" FILE` shows the original), `ts`, `kind` (`human` / `tool_result` / `meta` / `assistant` / `system:<subtype>` / `attachment:<type>` / the raw type), and every other top-level key of the raw entry passed through flat, so a jq written for the raw file keeps working minus the `.message` wrapper. Commands verified against deglacer 0.7.0–0.8.1 on 13 Dec 2026.
 
 | Question | Command |
 |---|---|

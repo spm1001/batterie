@@ -647,9 +647,9 @@ from kitlib import reroot, reroot_tree
 
 kit_dir, kit, comps = Path(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 ROOT = "${CLAUDE_PLUGIN_ROOT}"
-# Keys a component manifest may carry. Anything else (userConfig, channels,
-# dependencies, monitors, lspServers, commands, agents, skills, settings…)
-# needs a designed merge first.
+# Keys a component manifest may carry. Anything else (channels, dependencies,
+# monitors, lspServers, commands, agents, skills, settings…) needs a designed
+# merge first; agents/ and skills/ are wired from their directories instead.
 ALLOWED = {"name", "displayName", "identity", "version", "description", "author",
            "repository", "homepage", "license", "keywords", "hooks", "mcpServers",
            "userConfig", "types"}
@@ -662,6 +662,7 @@ for k in ("displayName", "version", "description", "author", "repository", "lice
     if k in suite:
         manifest[k] = suite[k]
 skills, hooks, servers, owner = [], {}, {}, {}
+agents, agent_owner = [], {}
 user_config, uc_owner, modules, types = {}, {}, [], []
 
 for comp in comps:
@@ -670,9 +671,17 @@ for comp in comps:
     extra = set(pj) - ALLOWED
     if extra:
         fails.append(f"{comp}: manifest keys {sorted(extra)} have no fold merge yet")
-    for d in ("commands", "agents"):
-        if (cdir / d).is_dir():
-            fails.append(f"{comp}: ships {d}/, which the fold does not wire yet")
+    if (cdir / "commands").is_dir():
+        fails.append(f"{comp}: ships commands/, which the fold does not wire yet")
+    # agents/ (trousse-lokafi, 13 Dec 2026): each file is listed by path, since
+    # Claude Code reads a default agents/ only at the plugin root. The agent
+    # registers as <kit>:<name>, so names must be unique across components.
+    for md in sorted((cdir / "agents").glob("*.md")) if (cdir / "agents").is_dir() else []:
+        if md.stem in agent_owner:
+            fails.append(f"{comp}: agent '{md.stem}' already shipped by {agent_owner[md.stem]}")
+            continue
+        agent_owner[md.stem] = comp
+        agents.append(f"./{comp}/agents/{md.name}")
     if (cdir / ".mcp.json").exists():
         fails.append(f"{comp}: ships .mcp.json, which only loads at a plugin root")
     hj = cdir / "hooks/hooks.json"
@@ -734,6 +743,7 @@ if len(modules) > 1:
 if len(types) > 1:
     fails.append("more than one types contract (" + ", ".join(c for c, _ in types) + ") — the kit names one")
 if skills: manifest["skills"] = skills
+if agents: manifest["agents"] = agents
 if types: manifest["types"] = types[0][1]
 if user_config: manifest["userConfig"] = user_config
 if hooks: manifest["hooks"] = hooks

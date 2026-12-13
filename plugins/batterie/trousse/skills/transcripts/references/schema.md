@@ -227,6 +227,21 @@ Three traps, each a way to quote a confidently wrong number:
 2. **Take the last entry; never sum them.** CC rewrites it as the session runs: 537 files carry two or more distinct entries, and the totals only grow (3,261 of 3,262 files). Most repeats are byte-identical.
 3. **`hasUnknownModelCost: true` means the total is short** (CC met a model it could not price). False on all 4,111 entries so far; if you ever see it true, don't quote the total.
 
+### Resumed, continued and forked sessions: the same lines in two files
+
+**A session continued, resumed into a new id or forked gets a new file that replays the earlier one's lines**, so anything you total across files can count that history twice. Measured 13 Dec 2026 on tube: 51 pairs of different session ids sharing entries, up to 287 shared entries in a pair (dated Dec 2025 to Oct 2026).
+
+- **A replayed line keeps `uuid`, `parentUuid`, `requestId`, `message.id` and `timestamp`.** Only `sessionId` is rewritten to the new session's id. `sessionKind` sometimes differs too, but only because one side was a background (`bg`) session, so it marks nothing. **No field inside the new file marks a line as replayed**: the tell is that its `uuid` also appears in another file. The old file sometimes carries a `continued-in` entry naming the new id (3 across history).
+- **Tokens double per file.** `deglacer --stats` on a continuation counts the replayed requests as its own: one continuation on tube carried 289,895 replayed output tokens against 48,049 of its own. To total across sessions, read every file's entries together and dedupe by `requestId` once, across files as well as within them.
+- **`cost-state` carries the earlier session's spend forward.** The continuation keeps the original's `startTime` and its `totalCostUSD` includes the original's: $314.64 in the first file, $381.89 in its continuation (Sep 2026). To total cost across sessions, group the last `cost-state` of each file by `startTime` and take the largest in each group:
+
+```bash
+for f in FILES…; do jq -c 'select(.type=="cost-state") | {startTime, totalCostUSD}' "$f" | tail -1; done \
+  | jq -s 'group_by(.startTime) | map(max_by(.totalCostUSD).totalCostUSD) | add'
+```
+
+- **`deglacer --search` indexes a replayed turn once** (0.8.0): matched on its `uuid` or `message.id`, kept under whichever session was indexed first. Two copies of one session under two paths (a Mac and a tube tree) share a session id and were already one result.
+
 ### Checking the parser still fits — `deglacer --doctor`
 
 The schema moves with CC releases and a drifted parser does not raise; it quietly reports different numbers. `deglacer --doctor FILE` reports lines read, bad-JSON and non-object lines, entry-type counts, requests vs assistant entries, and duplicates collapsed — then renders findings and **exits 1 if anything is flagged**, so it works in a pipeline.

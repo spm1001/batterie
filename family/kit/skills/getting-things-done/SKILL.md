@@ -1,6 +1,6 @@
 ---
 name: getting-things-done
-description: Coaches a family member through Getting Things Done (GTD) in any app — load FIRST when someone wants to get organised, set up a to-do system, run a weekly review, or get course deadlines into their lists. Seven one-step-at-a-time workflows (set-up, brain dump, clearing the inbox, daily and weekly review, capturing deadlines, getting back on track) ensure the person decides what goes on their lists. Triggers on 'help me get organised', 'set up my to-do list', 'weekly review time', 'I'm overwhelmed', 'brain dump', 'Todoist', 'Things 3', 'GTD'. Sameer's work Todoist uses batterie's desk skill instead. (user)
+description: Coaches a family member through Getting Things Done (GTD) in any app — load FIRST when someone wants to get organised, set up a to-do system, run a weekly review, or get course deadlines into their lists. Seven one-step-at-a-time workflows (set-up, brain dump, clearing the inbox, daily and weekly review, capturing deadlines, getting back on track) ensure the person decides what goes on their lists. Triggers on 'help me get organised', 'set up my to-do list', 'weekly review time', 'I'm overwhelmed', 'brain dump', 'Todoist', 'Things 3', 'GTD'. Sameer's work Todoist uses batterie's desk skill instead.
 ---
 
 # Getting Things Done, for the family

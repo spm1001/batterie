@@ -55,7 +55,7 @@ Agent(
 
 The agent runs on Opus and reads this file's "For the reviewer" part itself, with [REVIEWERS.md](REVIEWERS.md) and [SYNTHESIS.md](SYNTHESIS.md), so you do not paste the briefs in. It works through the change once per lens, Mnemosyne first, writes each lens's review in its template, then the synthesis.
 
-If `batterie:essayeur` does not resolve (a session that started before the plugin updated: `/reload-plugins` registers it), fall back to `subagent_type: "general-purpose"`, `model: "opus"`, and paste this file's reviewer part, both reference files and "Review only: do not edit, write or commit anything" into the prompt. That is the form the Nov 2026 test measured, and in the Dec 2026 re-measure it caught 28 and 27 of 42 beside the essayeur's 25 and 24 at half the cost (below).
+If `batterie:essayeur` does not resolve (a session that started before the plugin updated: `/reload-plugins` registers it), fall back to `subagent_type: "general-purpose"`, `model: "opus"`, and paste this file's reviewer part, both reference files and "Review only: do not edit, write or commit anything" into the prompt. That is the form the Nov 2026 test measured (with the lens files of the day pasted in); its November reviews, re-judged in Dec 2026 beside the essayeur, caught 28 and 27 of 42 against 25 and 24, at half the cost (below).
 
 ### Collect the output
 

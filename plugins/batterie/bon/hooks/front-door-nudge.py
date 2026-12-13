@@ -18,8 +18,8 @@ Events (plugin.json wires each):
   --event tool     PreToolUse: count, and at a threshold add one line of context
 
 Who counts as a front door: a session launched outside a work home that has a
-cheap way to hand work over (a Paseo chat, a Desktop session, or a terminal with
-the paseo CLI), decided once at a fresh start. Headless runs and robots
+cheap way to hand work over (a Paseo chat, a Desktop session, a terminal with
+the paseo CLI, or a Rex terminal with the rex CLI), decided once at a fresh start. Headless runs and robots
 (`claude -p` with no Paseo chat around it) are left alone, as front-door.md's
 Boundaries say; so is a session with no launcher, where handing over would cost
 the person a manual step. A resumed or cleared session with no decision on file
@@ -42,10 +42,10 @@ person sees in the transcript and a line in the log):
     each doubling (12, 24, 48 …; BATTERIE_NUDGE_THRESHOLD overrides), so a long absorbed task hears it a few times,
     not on every call.
 A hand-over (Agent, SendMessage, Desktop's start_session, or a Bash call that
-runs paseo run/send/import, sonner, or an opener launch anywhere in it, heredoc
+runs paseo run/send/import, rex window new/send, sonner, or an opener launch anywhere in it, heredoc
 brief included) resets the count. Bookkeeping is not counted: Skill, ToolSearch,
 TodoWrite, ListAgents, TaskStop, Monitor, Desktop's other session tools, and Bash
-calls made only of paseo, bon, the state board, crumbs or opener commands.
+calls made only of paseo, rex, bon, the state board, crumbs or opener commands.
 
 The log gets a line per fresh start, per turn (calls, hand-overs, nudges), per
 hand-over and per nudge, so a week of front doors can be judged from it.
@@ -83,12 +83,12 @@ MISE_ARTEFACT_OPS = {"create", "copy", "overwrite", "prepend", "append", "replac
 # A Bash call that launches or messages a chat ANYWHERE in it is a hand-over: briefs travel in
 # heredocs (BRIEF=$(cat <<'EOF' … EOF)), so the launch shares the call with the brief's own lines.
 HANDOVER_CMD = re.compile(
-    r"(?:^|[\s;&|(])(?:\S*/)?(?:paseo\s+(?:run|send|import)\b|opener\.py\s+launch\b)"
+    r"(?:^|[\s;&|(])(?:\S*/)?(?:paseo\s+(?:run|send|import)\b|opener\.py\s+launch\b|rex\s+(?:window\s+new|send)\b)"
     r"|(?:^|[\s;&|(])sonner\s+[^\s&|;]"
     r"|\$\{?OPENER\}?\s+launch\b", re.M)
 # A Bash call whose every segment starts with one of these is the front door's own bookkeeping.
 BOOKKEEPING_CMD = re.compile(
-    r"^(?:\S*/)?(?:paseo|sonner|bon)\b"
+    r"^(?:\S*/)?(?:paseo|sonner|bon|rex)\b"
     r"|^(?:python3?|uv run(?: --script)?)\s+\S*(?:state-board|crumbs|opener)\.py\b"
     r"|^(?:\S*/)?(?:state-board|crumbs|opener)\.py\b")
 CLOSE_SKILL = re.compile(r"(^|:)close$")
@@ -170,6 +170,10 @@ def launch_route() -> str | None:
         return "desktop"
     if ep == "cli" and shutil.which("paseo"):
         return "terminal+paseo"
+    # A Rex terminal launches a worker as a new tab (`rex window new … -- bash -ic "claude …"`),
+    # first used for six workers on 13 Dec 2026 (the kits programme, bon-libuti).
+    if ep == "cli" and os.environ.get("REX_BLOCK") and shutil.which("rex"):
+        return "terminal+rex"
     return None
 
 
@@ -461,6 +465,10 @@ def self_test() -> int:
 
         check("sonner as a path is not a hand-over", classify("Bash", {"command": "cd ~/repos/o/sonner && pytest"}), "work")
         check("sonner ring is a hand-over", classify("Bash", {"command": "sonner batterie-de-savoir \"look at X\""}), "handover")
+        check("rex tab launch is a hand-over", classify("Bash", {"command":
+              "rex window new \"Fix X\" -c ~/repos/o/r --focus=false --json -- bash -ic \"claude \\\"$(cat brief-x.md)\\\"; exec bash\""}), "handover")
+        check("rex send to a worker is a hand-over", classify("Bash", {"command": "rex send -b block:1 'yes, go'"}), "handover")
+        check("rex capture is bookkeeping", classify("Bash", {"command": "rex capture -b block:1 --trim | tail -20"}), "house")
         os.environ["PASEO_AGENT_ID"] = "test-agent"  # a Paseo chat: the cheap launch route
         # End to end: a front door, a prompt, then calls.
         cwd = str(home)

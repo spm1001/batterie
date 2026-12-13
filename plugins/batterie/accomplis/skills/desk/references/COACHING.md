@@ -120,7 +120,7 @@ Corollary: name the neighbouring slice in the description so the pairing is visi
 
 **First check altitude, not count.** A complete inventory of 20-30 real multi-step commitments is healthy (Allen: a Project is ANY desired result needing more than one action) — the disease is next actions, raw captures, and already-done items sitting at outcome altitude. Move those out or close them.
 
-**Then mark the tier:** which highlighted 3-5 form the review tier — the delegated outcomes that add up to team strategy? The 3-5 target applies to that tier only, never to the whole inventory. See SKILL.md "Canon vs House" for the full distinction.
+**Then mark the tier:** which highlighted 3-5 form the review tier — the delegated outcomes that add up to team strategy? The 3-5 target applies to that tier only, never to the whole inventory. See tasks.md "Canon vs House" for the full distinction.
 
 ### Pattern 5: Outcome Without Completion Criteria
 

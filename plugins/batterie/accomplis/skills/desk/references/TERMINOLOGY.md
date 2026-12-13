@@ -51,7 +51,7 @@ A strategic achievement that contributes to Team Priorities AND provides growth 
 - Has success criteria
 - Finite (can be completed)
 
-**In Todoist:** Usually a SECTION in the user's outcomes project — but discover their layout first (see SKILL.md "Where Outcomes Live").
+**In Todoist:** Usually a SECTION in the user's outcomes project — but discover their layout first (see tasks.md "Where Outcomes Live").
 
 ### 2. Generic Result
 

@@ -1,14 +1,6 @@
----
-name: gtd
-description: >
-  Orchestrates GTD on Todoist — required before any Todoist operation through `accomplis`,
-  carrying what the CLI can't: each person's structure, outcome vs activity language,
-  workspace vs personal. Triggers on 'weekly review', 'is this a good outcome', 'clean up
-  outcomes', 'am I overcommitting', 'reorder my queue'.
-allowed-tools: ["Bash(accomplis:*)", Read, AskUserQuestion]
----
+# desk — tasks mode: GTD on Todoist
 
-# Todoist GTD
+This is the tasks mode of the `desk` skill, and the body of what was the `gtd` skill until Dec 2026, unchanged in substance. The router (`../SKILL.md`) carries the rails that hold across every mode.
 
 ## Setup (do this for the user, don't ask)
 
@@ -39,14 +31,14 @@ If doctor reports no token, run `accomplis auth` for setup instructions, then `a
 
 MCP-free Todoist integration using the official Python SDK (v4, httpx-based). Adds semantic understanding of GTD structure and outcome quality coaching on top of the CLI's data access.
 
-**Core insight:** The CLI provides data. This skill provides meaning.
+**Core insight:** The CLI provides data. This mode provides meaning.
 
 ## When to Use
 
-**IMPORTANT: Invoke this skill BEFORE making Todoist queries.** The CLI doesn't know the user's GTD structure — this skill does. Without it, you'll query wrong fields (tasks vs sections), miss context (outcomes are sections, not tasks), and produce confusing results.
+**Read this file BEFORE making Todoist queries.** The CLI doesn't know the user's GTD structure — this file does. Without it, you'll query wrong fields (tasks vs sections), miss context (outcomes are sections, not tasks), and produce confusing results.
 
 **Use for:**
-- ANY Todoist query or update (load this skill first for context)
+- ANY Todoist query or update (read this file first for context)
 - Outcome quality coaching and creation
 - Weekly review / strategic reflection
 - Pattern detection: overcommitment, scope creep, hero mode
@@ -226,13 +218,13 @@ Coaching words before fixing structure wastes the polish. Run a board review in 
 
 1. **Structure** — Check for sync automations and mirrors BEFORE diagnosing duplication as mess (`systemctl --user list-units | grep -iE 'todoist|sync'`, launchd agents, cron — one user had a systemd timer deliberately twinning team-assigned tasks into a personal project; edits go to the canonical side, which the automation's own description usually names). Then twin boards, duplication across horizon layers, orphaned/unassigned cards.
 2. **Altitude** — Census every card: outcome / project / next action / raw capture / already-done. Complete the done, demote the actions, fold the captures (a calendar invite is a date, not a commitment).
-3. **Language** — Two-axis coaching per card (see [references/COACHING.md](references/COACHING.md)).
+3. **Language** — Two-axis coaching per card (see [references/COACHING.md](COACHING.md)).
 4. **Arc** — Read the whole board back as a personal narrative; name the card that doesn't fit.
 5. **Tier** — Mark the highlighted handful (p1).
 
-**For the full GTD methodology** (5 stages, clarify decision tree, setup guidance, review cadences): See [references/GTD_METHODOLOGY.md](references/GTD_METHODOLOGY.md)
+**For the full GTD methodology** (5 stages, clarify decision tree, setup guidance, review cadences): See [references/GTD_METHODOLOGY.md](GTD_METHODOLOGY.md)
 
-**For detailed coaching patterns and examples:** See [references/COACHING.md](references/COACHING.md)
+**For detailed coaching patterns and examples:** See [references/COACHING.md](COACHING.md)
 
 ## Terminology Disambiguation
 
@@ -244,7 +236,7 @@ Coaching words before fixing structure wastes the polish. Run a board review in 
 | GTD Tier 3 | Multi-step outcome | "Launch Panel+ v2" |
 | Business | Work initiative | "The migration project" |
 
-**For full terminology guide:** See [references/TERMINOLOGY.md](references/TERMINOLOGY.md)
+**For full terminology guide:** See [references/TERMINOLOGY.md](TERMINOLOGY.md)
 
 ## CLI Query Patterns
 
@@ -260,7 +252,7 @@ accomplis tasks --project "@Work" --include-section-name  # Tasks with section c
 
 **Critical:** `tasks` and `task` return complete objects with `.comments[]` inline. `filter` returns tasks only (no comments — filters can span projects).
 
-**For full query patterns, data model, and API limitations:** see [references/CLI_REFERENCE.md](references/CLI_REFERENCE.md)
+**For full query patterns, data model, and API limitations:** see [references/CLI_REFERENCE.md](CLI_REFERENCE.md)
 
 ## Write Operation Guardrails
 
@@ -355,9 +347,9 @@ Three phases: **Get Clear, Get Current, Get Creative** (Allen's canonical labels
 2. **Get Current** — Review all projects, next actions, waiting-fors, calendar
 3. **Get Creative** — Review someday/maybe, notice what's missing, generate ideas
 
-**For the full review checklists:** See [references/GTD_METHODOLOGY.md](references/GTD_METHODOLOGY.md#stage-4-reflect)
+**For the full review checklists:** See [references/GTD_METHODOLOGY.md](GTD_METHODOLOGY.md#stage-4-reflect)
 
-**For pattern detection and coaching:** See [references/PATTERNS.md](references/PATTERNS.md)
+**For pattern detection and coaching:** See [references/PATTERNS.md](PATTERNS.md)
 
 ## Pattern Intervention Triggers
 
@@ -372,7 +364,7 @@ Surface these concerns when analysing data:
 - No outcomes in an area of focus -> "Dormant area — intentional?"
 
 **"Should I take this on?":**
-- Ground the answer in the whole system before advising — one unscoped `accomplis tasks` sweep covers every project, and whatever it surfaces belongs in the answer. Connect what you find by name: the **Inbox** twin (is this ask already half-captured?), the **Someday** neighbour (adjacent parked ambition — its moment, or its competitor), the **outcome** it would or wouldn't advance, and the honest load picture in waiting-fors and actions. Full method: [references/PATTERNS.md](references/PATTERNS.md).
+- Ground the answer in the whole system before advising — one unscoped `accomplis tasks` sweep covers every project, and whatever it surfaces belongs in the answer. Connect what you find by name: the **Inbox** twin (is this ask already half-captured?), the **Someday** neighbour (adjacent parked ambition — its moment, or its competitor), the **outcome** it would or wouldn't advance, and the honest load picture in waiting-fors and actions. Full method: [references/PATTERNS.md](PATTERNS.md).
 
 **Staleness:**
 - Outcome unchanged 4+ weeks -> "Stuck, deprioritized, or needs rescoping?"
@@ -389,7 +381,7 @@ If the user has a Claude-specific inbox project:
 2. For each item: check `.comments[]` for context
 3. Decide: do now, move, or complete
 
-See [references/PATTERNS.md](references/PATTERNS.md#inbox-triage-workflow) for the full workflow.
+See [references/PATTERNS.md](PATTERNS.md#inbox-triage-workflow) for the full workflow.
 
 ## Quick Reference
 
@@ -424,7 +416,7 @@ See [references/PATTERNS.md](references/PATTERNS.md#inbox-triage-workflow) for t
 
 ## Remember
 
-**The CLI is plumbing. This skill is meaning.**
+**The CLI is plumbing. This mode is meaning.**
 
 - Discover structure dynamically — never assume project names, prefixes, or where outcomes live
 - Outcomes are usually sections, sometimes tasks — read the sections to tell which

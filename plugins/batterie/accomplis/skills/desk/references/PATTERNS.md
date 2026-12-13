@@ -4,7 +4,7 @@ Behavioral patterns to detect and strategic reflection for weekly review.
 
 ## Structural Detectors (Run Before Coaching Language)
 
-Structure comes first in the review order (see SKILL.md) because coaching words on a structurally broken board wastes the polish. Detectors proven in live reviews:
+Structure comes first in the review order (see tasks.md) because coaching words on a structurally broken board wastes the polish. Detectors proven in live reviews:
 
 | Detector | What to do |
 |---|---|
@@ -58,7 +58,7 @@ Process and file from cleanup zones (downloads, desktop, drive inboxes — check
 
 ### Phase 2: Outcomes Review
 This skill (accomplis):
-- Run the review order: structure → altitude → language → arc → tier (see SKILL.md)
+- Run the review order: structure → altitude → language → arc → tier (see tasks.md)
 - Check outcome health (stale, orphaned, activity-language)
 - Review against Team Priorities
 - Target: 3-5 outcomes in the highlighted review tier (the full inventory can healthily hold 20-30)

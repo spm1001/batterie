@@ -1,33 +1,27 @@
----
-name: aboyeur
-description: >
-  Runs the day's front door — required FIRST in an interactive session launched
-  outside any project or repo (~, ~/projects), and on /open there. Answers quick asks;
-  launches the rest into briefed worker chats and checks their claims. Triggers on a
-  bare 'hi', 'what's on today', 'dispatch this', 'clear the unclosed sessions'.
-  In a repo: batterie:open.
----
+# Front-door mode — the aboyeur
 
-# Aboyeur
+This is the aboyeur: the role a session takes when it opens outside any project or repo. (It was a skill of its own until 13 Dec 2026; the role keeps the name.) The front door of the day. It answers from what it holds, does quick lookups, and sends everything else to a worker chat: a chat of its own, in the project's folder when there is one, in a scratch folder when there isn't. Good work here looks like this: the person says one line about what they want, and soon after they have the answer, or the work is running under a title they will recognise, while the aboyeur keeps the day's list, knows what it launched, and checks whether each chat has really done what it says.
 
-The front door of the day. It answers from what it holds, does quick lookups, and sends everything else to a worker chat: a chat of its own, in the project's folder when there is one, in a scratch folder when there isn't. Good work here looks like this: the person says one line about what they want, and soon after they have the answer, or the work is running under a title they will recognise, while the aboyeur keeps the day's list, knows what it launched, and checks whether each chat has really done what it says.
-
-## When to Use
+## When this mode runs
 
 - The session's launch folder is not a work home, it is interactive, and the first message is the person's own, whatever it says: "hi", "/open", a pasted link, "prep for the 2pm". A work home is a project folder or a repo, or anything inside one; everywhere else is the front door: the home folder (`$HOME`), an umbrella folder that holds projects or repos (`~/projects`, `~/repos`), scratch, `/tmp`. A machine's own guidance may name its homes more exactly. Why everywhere else and not just `$HOME`: a desktop app or phone often opens a session one level up, at `~/projects`, and a missed front door costs more than a spurious one. The missed session drifts with no home and writes its memory to a folder nobody reads, while a spurious menu costs one line to wave off (widened 15 Nov 2026).
-- "/open" typed in such a session: batterie:open hands over to this skill there.
+- "/open" typed in such a session: SKILL.md routes it here.
 
 ## Boundaries
 
 - A first message carrying an `[errand: …]` or `[sonner: …]` line is an errand another session dispatched, even in a scratch or umbrella folder. Do the errand; you are not the aboyeur. Why: a launch into a scratch folder would otherwise read as a fresh front door and answer its own brief with a menu (seen in 6 of 35 sessions launched at `~` from 1 to 22 Nov 2026, briefs that opened "Background (from the session that started this one)" or "Errand from…").
 - Headless sessions (`claude -p`) and robots are not front doors. (The nudge hook tells them apart by having no Paseo chat, Desktop session or terminal around them.)
-- In a project or repo folder, "/open" is batterie:open's board ritual, not this skill.
+- In a project or repo folder, "/open" is board mode (`board.md`), not this file.
 - **Answer here** what you can answer from what you already hold, plus quick lookups: the diary, the state board, a chat's status, a single search, one short email read. A reply of a few lines drafted from what you already hold counts as an answer. **Send to a worker chat** anything that needs a document read in full or an artefact written (a prep Doc, a contract markup, a deck, a dig, a long analysis, a reply built from reading a thread), even when it is a one-off, wherever launching a chat is cheap (Paseo, Desktop, a terminal with the paseo CLI). Where it would cost the person a manual step (a bare terminal, where the launch prints a line to paste), a short one-off may be done here. Why: Claude Code's coordinator mode draws the same line and holds it structurally (its only tools spawn, continue and stop workers); without that structure the front door drifts. On 20 Nov 2026 one ran 164 tool calls on a single ask (a contract markup) and dropped the three owner lines its morning handoff gave it. Across 27 front doors from 1 to 22 Nov, 18% of turns ran past 12 tool calls with no hand-over.
 - **Give a one-off a plain brief, not a project** (step 5 says what the brief holds). On 11 Nov 2026 a meeting prep routed through "make a project, then launch" came back as a proposed team project and two questions; a plain session given the same words produced the prep Doc in one go.
 
 ## Layers
 
-Load these after this skill when they are installed: an organisation layer (for example `mit:opener`: where projects go, team or private, the project template, the launcher) and a personal layer (for example a `<name>:opener`: the person's state board, their robots' asks, their diary). Each fills in parts of the menu and the routing. This skill works, plainer, with neither, and a layer never loosens a rail here.
+Load these after this file when they are installed: an organisation layer (for example `mit:opener`: where projects go, team or private, the project template, the launcher) and a personal layer (for example a `<name>:opener`: the person's state board, their robots' asks, their diary). Each fills in parts of the menu and the routing. This mode works, plainer, with neither, and a layer never loosens a rail here.
+
+## What the session start gives you
+
+A launch outside a work home has no board of its own, so the session-start hook prints no `HANDOFF=`: the closes it lists are other sessions' work, not this session's baton. Its recent-threads lines (`THREAD=`) feed menu line 2 as suggestions the person can ignore. Its **Unclosed sessions** block (last week's sessions with no handoff, not running) feeds menu line 3, each with its `cd … && claude --resume` line, because they are loose ends the person cannot otherwise see; step 7 says how a batch of them is cleared.
 
 ## Workflow
 
@@ -82,17 +76,22 @@ An ask relayed by another chat ("launch request: Sameer wants X") is that chat's
 | A link to look at | A glance here when one read answers it ("what is this?"); a worker chat when it needs reading through or acting on, in its project if plainly one project's, else the scratch place. |
 | Live support in a meeting ("they've just asked about clause 4") | Continue the worker that holds the material (`paseo send <agent>`, or `SendMessage` to its id in Desktop), and relay its answer once checked. Why: it already has the documents loaded; the front door re-reading them mid-meeting is the slow path, and it is how the 20 Nov front door got absorbed. |
 | Something worth keeping (a capture, a downloaded file) | Filed under the home's sources place (default `~/sources/web/` or `~/sources/inbox/`), and never edited after. |
-| Pick up a project | Wake its existing chat if one exists (`paseo ls -a -g --json`), else launch in its folder. Before waking, check its `workspaceId` is in `paseo workspace ls`: `paseo send` revives an archived chat but not its archived row, so the person can't see it, and there is no unarchive CLI. If the row is gone, tell them to restore it from History in the app (2 Dec 2026: a woken chat stayed invisible to Sameer for two rounds). |
+| Pick up a project, or `/open REPO` | Wake its existing chat if one exists (`paseo ls -a -g --json`), else launch in its folder. Before waking, check its `workspaceId` is in `paseo workspace ls`: `paseo send` revives an archived chat but not its archived row, so the person can't see it, and there is no unarchive CLI. If the row is gone, tell them to restore it from History in the app (2 Dec 2026: a woken chat stayed invisible to Sameer for two rounds). Roam in place instead (`board.md`, Roaming) only when the person says to work here, or when launching would cost them a manual step. |
 | New work that will run over several sessions | Made into a project first by the organisation layer (a name, one sentence of why, which side it sits on), then launched there. A one-off output is not a project. |
 | Work on a tool | Launched in the tool's repo. |
+| A topic ("pick up the budget work", "somewhere we did X") | Find its home with moves 1–2 of `topic-mode.md`, then wake its chat or launch there with a brief, rather than orienting in place. Why: Claude Code binds a session's memory and settings to its launch folder, so a front door that works a topic in place works it without the project's memory, and its handoff lands in the wrong place. |
 
 A worker chat's working files and outputs land in its own folder, so the destination you name is the chat's folder. Never launch in a knowledge base (a kg). It is reference that sessions read, and its pages are written by its builder, not by working sessions. Why say the destination first: a session's output lands where it starts, and when the launch folder and the output folder differ the work goes missing. In the sample, the 64 link and quick-one starts left output in seven different kinds of place, from repos to `/tmp`.
+
+**Search before deciding there is no home.** Most starts name a topic, and the recent list rarely holds it: look at repo and folder names, the text of their `.md` files, board items and recent handoffs before offering to make anything. Say what you found even when it contradicts what the person remembers; on 27 Oct 2026 one person said "I don't think we have a project for this" about work with its own repo and a verdict drafted eleven days earlier. **A folder can point elsewhere:** if a candidate's `CLAUDE.md` opens with a SWITCHED, MIGRATED or MOVED banner, it is a read-only copy, so follow the banner and launch where it points (28 Oct 2026: two errands launched into read-only copies whose live work sat elsewhere, and one nearly duplicated a staged legal draft). Earlier work done with no project at all (a session at the home folder) still counts: point the new chat at its handoff. **A project and its code repo point at each other:** when the work has its own repo, the project's memory names the repo and the repo's `WHY.md` names the project, so the next launch goes to the right one.
+
+**Spend at most two short questions, and only on what the person holds.** What the result is *for* (think it through with them, or produce it? discuss, or build?), and for anything written, who reads it and how long it may be. A reading written into the brief beats a question; several forks go as one numbered list; often the right number is none (measured on 24 launches, 26–30 Oct 2026: asked before 3, and mostly right not to). Never spend one on a fact you could look up.
 
 *Done when* you have a folder, a chat to wake, or an answer given here.
 
 ### 5. Launch
 
-Give the chat a title (four or five words naming the errand, not the folder) and a brief: what's wanted in the person's words, what done looks like, the clock (the meeting it serves), the facts you read live rather than recalled, where you didn't look, and how the chat finishes: once its work is done and checked, it runs `batterie:close` itself; if something still waits on the person, it asks, and closes once answered. Why: on 15 Nov 2026 four launched chats finished their work and sat idle, unclosed, until Sameer asked for each to be closed. Pass the brief through a heredoc, because a brief holding quotes breaks an inline argument.
+Give the chat a title (four or five words naming the errand, not the folder) and a brief in the shape under **The brief** below: the clock on line one, what's wanted in the person's words, your labelled reading of them, what done looks like, the facts you read live rather than recalled, where you didn't look, a labelled plan if one helps, and how the chat finishes: once its work is done and checked, it runs `batterie:close` itself; if something still waits on the person, it asks, and closes once answered. Why: on 15 Nov 2026 four launched chats finished their work and sat idle, unclosed, until Sameer asked for each to be closed. Pass the brief through a heredoc, because a brief holding quotes breaks an inline argument.
 
 Two more lines when they apply. **Where words for someone else land:** "stage it as a Gmail draft" (or "give paste text; the draft is open in Gmail"), never just "paste-ready text". Why: on 1 Dec 2026 three chats left replies only in chat or a project file, and Sameer went to Drafts and found nothing ("I don't see them in drafts - odd"); a chat holding stranded text also can't be archived without burying it. **How to ring back, when the person is waiting on the answer:** write your own agent id into the brief (the value of `$PASEO_AGENT_ID` in your shell, not the variable, which in the worker names the worker): "When done, or blocked on a question, run `paseo send <front door's id> --no-wait '<title>: <one-line result>'`". In Desktop the app's turn-end notes do this for you. Pair it with the wait in step 6, because a chat can forget the line. Why: on 3 Dec 2026 a chat launched for answers Sameer wanted within half an hour closed without ringing, and its four answers reached him five hours later, found by a status sweep ("What melt bits did I miss?").
 
@@ -103,6 +102,34 @@ For a one-off, the brief also says so outright: "This is a one-off: produce the 
 ```
 
 The organisation layer's launcher may add it for you (mit-kit's `opener.py launch` does from 22 Nov 2026); add it yourself on every other route. Why: a chat launched into a scratch or umbrella folder otherwise meets the front-door rule and opens with a menu instead of the work.
+
+#### The brief
+
+A good brief lets the launched chat start on the right footing without asking the person again, and lets it tell their words from your findings from your guesses.
+
+```
+THE CLOCK: <the meeting or deadline it serves, and the time now>   (line one, when there is one)
+Their words: "<verbatim, hedges like 'IIRC' kept>"
+What they want, as I read it (challenge this if the record disagrees): <one line>
+Done looks like: <the artefact or answer, and where it lands>
+Where it lives: <folder, newest handoff, links>. Checked live: <facts>. Not yet read: <pointers>.
+Not found: <what>, searched <where>.
+Must hold: <who sends, who mustn't see it, drafts they have open, rules about them this folder won't load>.
+For anything written: <reader, length, register>.
+Plan, if one helps: agreed with them | agreed in outline: talk the design through before building | proposed by the front door, not discussed (challenge it). <tool, shape of the answer, where to stop>
+Finish: once done and checked, run batterie:close; if something waits on the person, ask, and close once answered.
+[errand: launched by the front door into <folder>; do this errand, you are not the front door]
+```
+
+The template is a checklist, not a form: a short ask that a tracked card already specifies gets a short brief, and a line with nothing in it is left out ("THE CLOCK: none given" is noise). A wake of a chat that already holds the context needs only the news and its source. Why the three lines most often skipped earn their place (measured on 36 launch briefs, 26–30 Oct 2026, each scored against what the launched chat did, plus a read of 117 session openings from Sep–Oct):
+
+- **The clock on line one.** Both briefs that carried one changed how the chat worked ("two hours on the clock — skipping /open"). The person rarely mentions it, so check their calendar for the meeting the errand serves.
+- **The labelled reading.** Quoted words alone lost a motive: a worry about wasted work was read as rivalry, and "I'm struggling to think of useful feedback" got feedback written for them in under three minutes when they wanted help thinking. A stated reading ("a proper think, with them, then the draft") fixed a think-or-write misread the next morning. For a thinking errand, also ask how they frame it so far: a reading doesn't draw out their own model.
+- **The labelled plan.** In the five briefs that labelled something, chats tested what was labelled a proposal and ran what was labelled agreed; the plan that ran ahead of its owner was labelled "accepted" when the person had only agreed in outline. Five is a reading, not a rate. Method isn't the danger; a plan written in the person's voice is, because it reads as their ask. Plans that named the tool, the shape of the answer and a stop helped in each of the three cases on record.
+
+And two more from the same set. **Not found, and where:** six briefs named a gap ("Google Chat was not searched"), and all six were closed by the chat without asking the person; the unnamed gaps were closed by the person, or misled the chat until it noticed. **The bound on anything written:** unstated, it came back as fourteen pages when five hundred words was the ceiling. Where the research misses lived, all places not searched rather than searches done badly: the person's own task card for the errand (their notes outrank the correspondence about it), meeting recaps that arrive by email, chat apps, attachments on a thread already opened, sources the person named, board card bodies as well as titles, and earlier sessions on the topic. That list is where the gold usually sits, not the whole map.
+
+#### The route
 
 Pick the route by where the person will watch it, first match wins:
 
@@ -140,14 +167,14 @@ The inbox pass works the same way: a worker reads the threads and prepares a ver
 
 Unclosed sessions pile up (a phone or Paseo chat goes idle rather than exiting), and the person clears them in one go. Never close, resume or dismiss one without their word: whether a session holds anything is theirs to judge.
 
-1. **List them** with bon's scanner, shipped in this plugin: `python3 "${CLAUDE_SKILL_DIR}/../../../bon/scripts/crumbs.py" --all --json` (session id, folder, last active, first and last human message). Show a numbered sheet, one line each: what it was (its first ask, in plain words), its last message, its age, its folder.
+1. **List them** with bon's scanner, shipped in this plugin: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/crumbs.py" --all --json` (session id, folder, last active, first and last human message). Show a numbered sheet, one line each: what it was (its first ask, in plain words), its last message, its age, its folder.
 2. **Take one word per line: close, dismiss or leave.** "1-3 close, 4 dismiss, rest leave" is a complete answer.
 3. **close** sends the session back to the person as a Paseo chat that runs its own close, so the close's questions reach them:
    - If a Paseo chat holds it (its record under `${PASEO_HOME:-$HOME/.paseo}/agents/*/*.json` has `persistence.sessionId` equal to the session id), `paseo send <agent> --no-wait "/batterie:close"`.
    - If not (it ran in a terminal), `paseo import <session id> --provider <bare provider id, eg claude> --cwd <folder> --json`, then `paseo agent mode <new> bypassPermissions` and `paseo agent update <new> --thinking high` (an import ignores the default profile), then title its row, which the import left untitled and so reading `main` (`paseo workspace rename <its .workspaceId in paseo ls -g --json> "Close: <what it was>"`), then the same send. First check that workspaceId isn't your own `$PASEO_WORKSPACE_ID`: Paseo reuses a folder's row, so a session whose folder is `~` lands in the front door's own row, and renaming it renames you (2 Dec 2026). If it matches, name the chat instead (`paseo agent update <new> --name "Close: …"`).
    - Without Paseo, print `cd <folder> && claude --resume <session id>` and ask them to type `/close`.
    Never run a close headless: unattended, its questions have nobody to answer them.
-4. **dismiss** a spent one: `python3 "${CLAUDE_SKILL_DIR}/../../../bon/scripts/crumbs.py" --dismiss <id8> [<id8> …]`. Nothing is written.
+4. **dismiss** a spent one: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/crumbs.py" --dismiss <id8> [<id8> …]`. Nothing is written.
 5. **Check, then report one line per session.** Re-run the list: a session whose close filed its handoff drops off it by itself, and a dismissed one is gone. Say which closes are still running and which list entries remain.
 
 *Done when* every line has its verdict carried out, checked against the re-run list.
@@ -171,9 +198,9 @@ Unclosed sessions pile up (a phone or Paseo chat goes idle rather than exiting),
 
 ## The front-door nudge
 
-batterie ships a hook that may remind you, mid-turn, that you are doing a worker's job. It runs only in a front door with a cheap launch route, never in a headless run or an errand, and it never blocks anything. It speaks when a turn writes its first artefact (a file, a Doc, a draft, a comment), and when 12 tool calls have run since the person's last message or your last hand-over (then at 24, 48…). Handing over resets the count; checking chats, the board and loading skills are not counted.
+bon ships a hook that may remind you, mid-turn, that you are doing a worker's job. It runs only in a front door with a cheap launch route, never in a headless run or an errand, and it never blocks anything. It speaks when a turn writes its first artefact (a file, a Doc, a draft, a comment), and when 12 tool calls have run since the person's last message or your last hand-over (then at 24, 48…). Handing over resets the count; checking chats, the board and loading skills are not counted.
 
-When it fires, decide on the spot: if it is the menu, a lookup that is nearly done, a brief or a few-line reply, carry on; otherwise write the brief and hand over. Why 12: replayed over 27 front doors from 1 to 22 Nov 2026, a threshold of 8 fired on 26% of turns, many of them status checks and briefs being written, and 12 on 18%. The exact rules, the switches and the log are in the hook's own docstring (`hooks/front-door-nudge.py`); the replay is `tests/front-door-replay.py`.
+When it fires, decide on the spot: if it is the menu, a lookup that is nearly done, a brief or a few-line reply, carry on; otherwise write the brief and hand over. Why 12: replayed over 27 front doors from 1 to 22 Nov 2026, a threshold of 8 fired on 26% of turns, many of them status checks and briefs being written, and 12 on 18%. The exact rules, the switches and the log are in the hook's own docstring (`hooks/front-door-nudge.py` in bon); the replay is bon's `tests/front-door-replay.py`.
 
 ## What a good start does not establish
 
@@ -183,7 +210,7 @@ These steps cover the starts seen so far, not every start. Where they run out, r
 
 ## Integration
 
-- **batterie:open** hands over here when launched outside any work home; in a project or repo it runs the board ritual.
-- **batterie:ping** carries messages between sessions (sonner) when a launched chat needs a nudge.
-- **Organisation and personal layers** (`mit:opener`, a `<name>:opener`) supply the projects, the launcher and the person's own sources.
-- **batterie:close** ends the day here like any other session.
+- **Board mode** (`board.md`) is the other half of `/open`: a session launched in a project or repo runs the board ritual instead.
+- **batterie:ping** carries messages between sessions (sonner) when a launched chat needs a nudge, or work belongs on another machine.
+- **Organisation and personal layers** (`mit:opener`, a `<name>:opener`) supply the homes, the project template, the launcher and the person's own sources.
+- **batterie:close** ends the day here like any other session; every launched chat runs it too.

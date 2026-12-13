@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """front-door-nudge — a gentle reminder for a front-door session doing a worker's job.
 
-The aboyeur (skills/aboyeur) is the front door of the day: it answers from what
+The aboyeur (bon's open skill in front-door mode, skills/open/references/front-door.md;
+moved here from batterie-de-savoir's suite on 13 Dec 2026, bon-libuti) is the front
+door of the day: it answers from what
 it holds, does quick lookups, and sends anything that needs a document read in
 full or an artefact written to a worker chat. Instructions alone lose to
 helpfulness: on 20 Nov 2026 one front door ran 164 tool calls on a single ask
@@ -18,7 +20,7 @@ Events (plugin.json wires each):
 Who counts as a front door: a session launched outside a work home that has a
 cheap way to hand work over (a Paseo chat, a Desktop session, or a terminal with
 the paseo CLI), decided once at a fresh start. Headless runs and robots
-(`claude -p` with no Paseo chat around it) are left alone, as the aboyeur skill's
+(`claude -p` with no Paseo chat around it) are left alone, as front-door.md's
 Boundaries say; so is a session with no launcher, where handing over would cost
 the person a manual step. A resumed or cleared session with no decision on file
 stays quiet rather than guess. A work home is a folder holding WHY.md,

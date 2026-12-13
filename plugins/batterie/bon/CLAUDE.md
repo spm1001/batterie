@@ -40,7 +40,10 @@ src/bon/
 
 tests/            # pytest suite, one file per command
 fixtures/         # JSONL snapshots for parametrized tests
-skills/open/SKILL.md     # Claude Code integration (session ritual + draw-down discipline)
+skills/open/SKILL.md     # /open: a short router that picks the mode
+skills/open/references/  # board.md (ritual, roaming, draw-down), front-door.md (the aboyeur),
+                         # topic-mode.md, commands.md (filing/editing/CLI)
+hooks/front-door-nudge.* # the front door's mid-turn reminder (see below)
 ```
 
 ## Module Dependencies
@@ -126,7 +129,7 @@ consumer never sees it. `how` was lost this way on the first big review run
 7. **`scripts/bon-read.sh`** — only if the mode you care about renders briefs;
    today `list`/`ready` render titles only, so usually a no-op. Check, don't assume.
 8. **Docs:** `docs/CONTRACT.md` (it is contract surface), CLAUDE.md's Data Model,
-   README's command table and JSON shape, and the brief table in `skills/open/SKILL.md`.
+   README's command table and JSON shape, and the brief table in `skills/open/references/commands.md`.
 
 ## Critical Behaviors
 
@@ -315,7 +318,8 @@ timestamps rather than commit order. Never hand-edit the board to recover one.
 | See expected outputs | `fixtures/*.jsonl` |
 | Add/modify command | `cli.py` |
 | Change storage format | `storage.py` |
-| Update Claude integration | `skills/open/SKILL.md` |
+| Update Claude integration | `skills/open/SKILL.md` (the router) and the mode files in `skills/open/references/` |
+| The front door (the aboyeur) | `skills/open/references/front-door.md`, `hooks/front-door-nudge.py` |
 | Docket/rite boundary (probe, query surface, ownership) | `docs/CONTRACT.md` |
 | Handoff format spec | `docs/HANDOFF-CONTRACT.md` |
 | Where handoffs/understanding.md resolve (READ+WRITE share this) | `scripts/lib-handoff.sh` |
@@ -323,6 +327,19 @@ timestamps rather than commit order. Never hand-edit the board to recover one.
 | Crumb list: unclosed sessions shown at session start (scanner, cache, `--dismiss`) | `scripts/crumbs.py` (section 2a of `open-context.sh`; tests `tests/test_crumbs.py`) |
 
 
+
+## /open is a router; the front door lives here (bon-libuti, 13 Dec 2026)
+
+Sameer, 12 Dec 2026: "bon owns the front door". `skills/open/SKILL.md` is a short router (keep it under about 120 lines) that picks one mode from the launch folder and the first message, and each mode's detail is a reference file read only when that mode runs: `board.md` (the ritual inside a repo, roaming, draw-down), `front-door.md` (the aboyeur: launched outside any work home, it answers quick asks and launches the rest into briefed chats), `topic-mode.md`, and `commands.md` (read before any bon CLI write). Until 13 Dec the front door was batterie-de-savoir's `aboyeur` skill and the two handed to each other by launch folder. "aboyeur" stays the role's name in the text (the nudge hook, Sameer's vocabulary). Organisation and personal layers (`mit:opener`, `sameer:opener`) open their descriptions "Layer on batterie:open (front door)". Why a router and not one long file: folded whole, open would have been about 74 KB, and every launch would read both modes.
+
+## The front-door nudge (`hooks/front-door-nudge.py`)
+
+Moved from batterie-de-savoir's suite with the front door (bon-libuti); first added there 2026-11-22 (batterie-de-savoir-pojaju). A Python hook with the **opposite failure mode to goûteur: it fails OPEN.** It never blocks a call; a crash is logged to `~/.local/state/batterie/front-door/nudges.log` and the call goes ahead. The state dir keeps its `batterie/` path so a week's log survives the move. Wired in `.claude-plugin/plugin.json` through `hooks/front-door-nudge.sh` on SessionStart, UserPromptSubmit and PreToolUse (matcher `*`).
+
+- It decides once, at a fresh start, whether the session is a front door: launched outside a work home (the docstring has the exact rule) with a cheap launch route (`PASEO_AGENT_ID`, a Desktop entrypoint, or `cli` with paseo on PATH). An `[errand:`/`[sonner:` line in the first prompt switches it off. Then it counts tool calls per prompt and adds one line of `additionalContext` at 12 (doubling) and on the turn's first artefact write.
+- **The launcher's fast path matters:** PreToolUse fires on every tool call of every session, so the shell greps `session_id` and starts Python only when `<state dir>/<session>.on` exists (3 ms vs ~30 ms per call, measured on the atelier). Change the flag file's name in one half and you must change the other; `tests/front-door-nudge-launcher.sh` checks they agree.
+- `uv run pytest tests/test_front_door_nudge.py` runs the hook's `--self-test` and the launcher check; CI adds pyflakes and a Python 3.9 self-test (keep it 3.9-clean for macOS). `tests/front-door-replay.py` replays past transcripts through the real handlers: it is how the threshold was chosen and how to judge it a week on.
+- Editing it is vendored content (`hooks/`), so it rides a suite bump: ship with `/ship`.
 
 ## README skill table is generated
 

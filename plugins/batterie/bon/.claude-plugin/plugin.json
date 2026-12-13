@@ -1,7 +1,7 @@
 {
   "name": "bon",
-  "version": "2.41.0",
-  "description": "GTD-native work tracker for AI coding agents \u2014 outcomes, actions, tactical steps. Includes the /open and /close session lifecycle.",
+  "version": "2.42.0",
+  "description": "GTD-native work tracker for AI coding agents \u2014 outcomes, actions, tactical steps. Includes the whole session lifecycle: /open (the board ritual in a repo, the day's front door outside one) and /close.",
   "author": {
     "name": "Sameer Modha",
     "url": "https://github.com/spm1001"
@@ -26,6 +26,23 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/front-door-nudge.sh --event start",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/front-door-nudge.sh --event tool",
+            "timeout": 5
           }
         ]
       }
@@ -52,6 +69,11 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/front-door-nudge.sh --event prompt",
             "timeout": 5
           }
         ]

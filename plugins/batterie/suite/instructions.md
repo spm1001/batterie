@@ -14,7 +14,7 @@ All tools follow a professional kitchen metaphor. Suite: **Batterie de Savoir**.
 | Content fetcher (MCP) | **Mise** | Mise-en-place |
 | Browser automation | **Passe** | The pass |
 | BigQuery analysis | **Consommé** | Clarification |
-| Multi-session orchestrator | **Aboyeur** | The caller |
+| The front door (bon's `/open` outside a repo) | **Aboyeur** | The caller |
 | Inter-session messaging | **Sonner** | The bell |
 | Mobile interface | **Guéridon** | The side table |
 | Natural-language BigQuery UI | **Plongeur** | The dishwasher |

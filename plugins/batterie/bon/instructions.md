@@ -4,9 +4,9 @@ Auto-loaded via `~/.claude/rules/bon.md`. Carries always-on rules only — skill
 
 ## Skill Loading
 
-When `.bon/` exists, invoke `Skill(open)` at session start and before bon CLI commands — it provides context that makes the rest of the session better.
+Invoke `Skill(open)` at session start and before bon CLI commands — in a repo with `.bon/` it runs the board ritual; launched outside any project or repo it runs the day's front door (the aboyeur).
 
-Bon is the default tracker. Check bon briefs for staleness before executing — the open skill's "Three legs of staleness" names the method, and it is three commands, not an investigation.
+Bon is the default tracker. Check bon briefs for staleness before executing — the open skill's board mode ("Three legs of staleness" in its `references/board.md`) names the method, and it is three commands, not an investigation.
 
 When a skill or tool fails during real work: file a Field Report bon item in the repo that owns it. **Check for an existing one first.** Search that board's open items for the same failure (`bon list | grep -i "field report"`, then grep the symptom). If one is already there, add this sighting to it with `bon edit ID --append-how "SEEN AGAIN <date>, <host>: <what happened>"` instead of filing a twin. A persistent failure should grow one report with a count of sightings, not a new report every session.
 

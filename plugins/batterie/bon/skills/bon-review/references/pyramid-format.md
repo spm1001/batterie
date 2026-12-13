@@ -77,7 +77,7 @@ The pyramid gains a `## 🤝 Alignment` section. In the lane era the join betwee
 
 Read the lanes themselves as a finding too: the 2026-08-29 run's headline was a with-operator swell (13 → 22 in the loop's first week) — the loop moving work to the operator's court faster than the weekly ceremony drains it.
 
-Fetch via the accomplis tooling — where accomplis exists, invoke the `batterie:gtd` skill first for structure discovery and semantics. A book with no Todoist at all skips the block the same one-named-line way as the population step — absence is a non-event, not a fault. If Todoist is expected but unreachable, render the pyramid **without** the block and say so — a silently missing section reads as "nothing to align". (The old shape — the operator's DOs as headings, bon outcomes grouped under — retired with the flat queue, 2026-08-30, bon-veleru; the join's grain moved from DO-level to line-level when the lanes arrived.)
+Fetch via the accomplis tooling — where accomplis exists, invoke the `batterie:desk` skill first (its tasks mode) for structure discovery and semantics. A book with no Todoist at all skips the block the same one-named-line way as the population step — absence is a non-event, not a fault. If Todoist is expected but unreachable, render the pyramid **without** the block and say so — a silently missing section reads as "nothing to align". (The old shape — the operator's DOs as headings, bon outcomes grouped under — retired with the flat queue, 2026-08-30, bon-veleru; the join's grain moved from DO-level to line-level when the lanes arrived.)
 
 ## Falsifier ask (outcomes entering the workable lane)
 

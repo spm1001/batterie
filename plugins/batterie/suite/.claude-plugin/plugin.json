@@ -1,6 +1,6 @@
 {
   "name": "batterie",
-  "version": "2.41.0",
+  "version": "2.42.0",
   "displayName": "Batterie",
   "description": "Kitchen tools for knowledge work, in one plugin: session rituals and GTD tracking (bon), Google Workspace (mise), browser automation (passe), messaging between Claude sessions (sonner), Todoist coaching (accomplis), review and isolation tools (trousse), and keeping it all current",
   "author": {
@@ -41,11 +41,6 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"
-          },
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/front-door-nudge.sh --event start",
-            "timeout": 5
           }
         ]
       }
@@ -57,16 +52,6 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/gouteur.sh --pre"
-          }
-        ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/front-door-nudge.sh --event tool",
-            "timeout": 5
           }
         ]
       }
@@ -106,17 +91,6 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/gouteur.sh --perm",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/front-door-nudge.sh --event prompt",
             "timeout": 5
           }
         ]

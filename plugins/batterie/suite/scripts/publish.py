@@ -46,6 +46,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -66,6 +67,15 @@ CLI_REPOS = {
     "passe": ("passe", ""),
     "accomplis": ("accomplis", ""),
     "sonner": ("sonner", ""),
+}
+
+# CLIs that ride in another component's wheels/ (batterie-de-savoir-wahuse).
+# They converge only where already installed, matching the update skill's
+# "never install it unasked", and have no git+https fallback: their source is
+# a subfolder of the repo, not a repo of their own. deglacer moved from trousse
+# to bon on 2026-12-13 (estate-mojiti) and ships as bon/wheels/deglacer-*.whl.
+RIDER_CLIS = {
+    "bon": (("deglacer", ""),),
 }
 
 # The kit (bds-jakemi, 2026-09-27): every source repo ships as a COMPONENT of
@@ -127,6 +137,18 @@ def shipped_wheel(component: str, package: str, config_dir: str | None) -> tuple
     if len(wheels) != 1:
         return None, f"{len(wheels)} {package} wheels under {user[0]['installPath']}/{component}/wheels (expected 1)"
     return wheels[0], ""
+
+
+def rider_spec(binary: str, extras: str, on_path: bool,
+               wheel: Path | None, why: str) -> tuple[str | None, str]:
+    """(install spec, "") for a rider CLI to reinstall, or (None, reason) to
+    skip it. A rider never installs where it is absent, and a missing wheel
+    leaves the installed copy alone rather than falling back to git."""
+    if not on_path:
+        return None, f"{binary} is not installed here, so it is left alone (never installed unasked)"
+    if wheel is None:
+        return None, f"no shipped {binary} wheel ({why}), so the installed {binary} is left as it is"
+    return f"{wheel}{extras}", ""
 
 
 def die(msg: str) -> "NoReturn":  # type: ignore[name-defined]
@@ -629,7 +651,9 @@ def main() -> int:
     elif args.no_wait:
         pull_desc = "no (--no-wait can't confirm green; /batterie:update after)"
     else:
-        pull_desc = "this machine" + (f" + reinstall {cli[0]}" if cli else "")
+        riders = [b for b, _ in RIDER_CLIS.get(repo.name, ())]
+        pull_desc = ("this machine" + (f" + reinstall {cli[0]}" if cli else "")
+                     + "".join(f" + {b} if installed" for b in riders))
     print(f"  pull:    {pull_desc}")
 
     # What would be committed in the CONTENT repo. bds-fifuko: default stages
@@ -889,6 +913,7 @@ def main() -> int:
                 else:
                     converge_project_scopes(f"{sib_name}@{sib_market}",
                                             env=claude_env, dry=dry, expected=shipped)
+        owner_dir = (claude_env or {}).get("CLAUDE_CONFIG_DIR")
         if cli:
             binary, extras = cli
             # bds-timule: reinstall from the wheel the assemble run just shipped
@@ -898,7 +923,6 @@ def main() -> int:
             # machine's provenance on every publish). git+https remains only
             # as a loud fallback: the source repos are private, so it works on
             # a maintainer machine with GitHub credentials and nowhere else.
-            owner_dir = (claude_env or {}).get("CLAUDE_CONFIG_DIR")
             wheel, why = (None, "dry run") if dry else shipped_wheel(
                 COMPONENT_OF_NAME.get(name, name), binary, owner_dir)
             if wheel:
@@ -912,6 +936,18 @@ def main() -> int:
             # byte-identical (plugin.json-only) silently reinstalls the old
             # wheel (bon CLAUDE.md gotcha, verified 2026-06-17). Never
             # installPath/PyPI — the plugin cache ships no pyproject.toml.
+            checked(run(["uv", "tool", "install", spec,
+                         "--force", "--reinstall", "--no-cache"],
+                        dry=dry, capture=True), f"reinstall {binary}")
+        for binary, extras in RIDER_CLIS.get(repo.name, ()):
+            if dry:
+                wheel, why = Path(f"<shipped {binary} wheel>"), ""
+            else:
+                wheel, why = shipped_wheel(COMPONENT_OF_NAME.get(name, name), binary, owner_dir)
+            spec, note = rider_spec(binary, extras, shutil.which(binary) is not None, wheel, why)
+            if spec is None:
+                print(f"  note: {note}")
+                continue
             checked(run(["uv", "tool", "install", spec,
                          "--force", "--reinstall", "--no-cache"],
                         dry=dry, capture=True), f"reinstall {binary}")

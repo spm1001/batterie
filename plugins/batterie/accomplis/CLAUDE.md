@@ -6,7 +6,7 @@ Instructions for Claude when working in this repository.
 
 accomplis is a Python CLI for Todoist with GTD coaching. Two parts:
 - **CLI** (`accomplis/`) — MCP-free Todoist API access, installed via `uv tool install` from the wheel the plugin ships (`wheels/accomplis-*.whl`, built by the assembler — batterie-de-savoir-timule), or from `~/repos/spm1001/accomplis` on a maintainer machine. The repo is private, so `git+https` needs GitHub credentials
-- **Skill** (`SKILL.md` + `references/`) — GTD semantics and coaching
+- **Skill** (`skills/desk/`) — `desk`, one skill for a person's desk with four modes (mail, diary, tasks, chat). `SKILL.md` is a short router plus the cross-mode rails; each mode's method is in `references/<mode>.md`. The tasks mode (`references/tasks.md` plus the GTD references beside it) was the `gtd` skill until Dec 2026 and is by far the busiest mode, so a change there must not make Todoist asks skip it (accomplis-tohida)
 
 ## Versioning & releasing (suite-managed)
 

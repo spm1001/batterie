@@ -1,4 +1,8 @@
-# Titans — Code Review Triad
+# deep-review — one cold checker, four modes
+
+Since Dec 2026 deep-review routes four kinds of cold check to one agent, `batterie:essayeur` (in this plugin's `agents/`): **change** (a diff, through the three Titan lenses below), **repo** (a whole codebase, measured then graded; was the MIT kit's `codebase-health`), **claim** (work said to be done, against its falsifier) and **record** (a handoff or doc, read as its next reader). The last two were separate agents, `essayeur` and `cold-reader`, in Sameer's personal kit.
+
+## Change mode: the Titans
 
 Three-lens code review by one fresh reviewer, the lenses named for the Greek Titans (until Nov 2026 each lens was its own subagent; one reviewer holding all three did as well at a third of the cost):
 
@@ -34,10 +38,18 @@ The three lenses form a largely MECE set: memory catches what the change broke, 
 
 ```
 deep-review/
-├── SKILL.md              # Main skill — orchestration, output format
+├── SKILL.md              # Router: pick the mode, dispatch batterie:essayeur
+├── scripts/metrics.py    # Repo mode, stage 1 (stdlib only)
 └── references/
-    ├── REVIEWERS.md      # Detailed briefs for each Titan
-    └── SYNTHESIS.md      # Patterns for merging outputs
+    ├── change.md         # Change mode: caller and reviewer halves
+    ├── REVIEWERS.md      # Change mode: the three Titan briefs
+    ├── SYNTHESIS.md      # Change mode: merging into a critical path
+    ├── repo.md           # Repo mode: stages, lens briefs, filing
+    ├── principles.md     # Repo mode: five principles, rubrics
+    ├── suppression.md    # Repo mode: never a finding
+    ├── evidence.md       # Repo mode: the rebuilds behind the principles
+    ├── claim.md          # Claim mode
+    └── record.md         # Record mode
 ```
 
 ## Origin

@@ -6,7 +6,7 @@ It does NOT own session lifecycle hooks or scripts. Those belong to [bon](https:
 
 ## Skill homes — what belongs in trousse
 
-Public trousse is a **tight, general-purpose knife-roll**: skills a stranger on the internet would genuinely seek out. Public status is *earned*, not the default — most skills belong elsewhere. Today it holds three: `skill-forge`, `deep-review`, `transcripts`.
+Public trousse is a **tight, general-purpose knife-roll**: skills a stranger on the internet would genuinely seek out. Public status is *earned*, not the default — most skills belong elsewhere. Today it holds three: `skill-forge`, `deep-review`, `transcripts`, plus one agent, `essayeur`.
 
 **The home test now lives in skill-forge** ("Where a Skill Lives — and Adding to One You Don't Own", moved there 24 Oct 2026), because every Claude writing a skill loads skill-forge first and almost none reads this file. On this estate the three homes are the public kit (`batterie@batterie`, sourced here and in the sibling repos), the team kit ([`ITV/mit-kit`](https://github.com/ITV/mit-kit), plugin `mit`), and Sameer's personal kit ([`spm1001/sameer-kit`](https://github.com/spm1001/sameer-kit), plugin `sameer`). A personal skill that adds to a team or public one is a **layer**: same name, a description starting "Layer on `<kit>:<name>`", and the base loads any declared layer (first instance: `mit:inbox-clean` with `sameer:inbox-clean`, 24 Oct 2026; rule in mit-kit's CLAUDE.md, naming section).
 
@@ -62,17 +62,18 @@ deep-review, skill-forge, transcripts
 
 The 27 Sep 2026 rename (5eab669) made titans `deep-review`, ardoise `fresh` and deglacer `transcripts`, retired the `review` alias, and moved hublot to sameer-kit as `claude-tmux`. On 13 Dec 2026 `fresh` folded into skill-forge as its probe mode (`skills/skill-forge/references/probe.md`; estate-gofuko, trousse-haletu); `scripts/ardoise.sh` stays here as the engine probe mode drives. Measuring whether a skill helps is a separate personal skill, `sameer:banc`. No commands. See "Skill homes" above for where everything else went.
 
-### Deep Review
+### Deep Review and the essayeur agent
 
-`/deep-review` dispatches **one** fresh Opus reviewer that holds all three lens briefs (folded from three parallel agents in Nov 2026, 327b815: same catches, a third fewer false findings, under a third of the cost):
+Trousse ships the suite's one **agent**, `agents/essayeur.md`, registered as `batterie:essayeur` (plugin agents take the kit's prefix). It is the single cold checker behind four modes, and `/deep-review` is its router (trousse-lokafi, 13 Dec 2026, merging deep-review, the MIT kit's codebase-health and sameer-kit's essayeur and cold-reader agents; design in estate `docs/2026-12-12-merge-reviewer.md`):
 
-| Lens | What it checks |
-|-------|------|
-| **Mnemosyne** | Memory — what the change broke that used to work (replaced Epimetheus, Oct 2026) |
-| **Metis** | Craft — clarity, idiom, structure, fragility, debt |
-| **Prometheus** | Foresight — vision, extensibility |
+| Mode | Checks | Mode file |
+|------|--------|-----------|
+| change | a diff, through three lenses: **Mnemosyne** (what broke; replaced Epimetheus Oct 2026), **Metis** (craft), **Prometheus** (foresight) | `references/change.md` + `REVIEWERS.md`, `SYNTHESIS.md` |
+| repo | a whole codebase: `scripts/metrics.py`, then cracks, dustballs, goofs | `references/repo.md` + `principles.md`, `suppression.md`, `evidence.md` |
+| claim | work said to be done, against `--done` and `--badly` | `references/claim.md` |
+| record | a handoff or doc, as its next reader | `references/record.md` |
 
-The reviewer runs as a `general-purpose` subagent with `model: "opus"`, so it reads whole files and reads the change cold (skills/deep-review/SKILL.md). Worth it for substantial work; overkill for quick fixes.
+The agent's prompt holds only the shared core (cold, refute, own probe, cite, PLAUSIBLE, budget, the house preferences as plain rules); it reads its mode file itself through `${CLAUDE_PLUGIN_ROOT}`, so **the method lives in the mode files and callers stay short**. bon's `/close` (record) and sameer-kit's work-the-board (claim) dispatch the agent without loading the skill, so a mode file edit reaches them on the next publish. The change mode keeps our own lenses rather than Anthropic's `/code-review`, which caught 21 and 23 of 42 known regressions against 28 and 28 (banc-vigila, Dec 2026). The assembler (spm1001/batterie `assemble.sh`) wires component `agents/` into the kit manifest since this change; before it, a component shipping `agents/` failed the fold.
 
 ## Extending trousse
 
@@ -107,7 +108,7 @@ Tests check:
 
 ### Semantic (deep-review)
 
-For "does this skill actually make sense?" — use `/deep-review`. Its reviewer's three lenses catch issues the linter can't see (stale references, semantic contradictions, missing error handling).
+For "does this skill actually make sense?" — use `/deep-review` (change mode). Its reviewer's three lenses catch issues the linter can't see (stale references, semantic contradictions, missing error handling).
 
 ## Architecture References
 

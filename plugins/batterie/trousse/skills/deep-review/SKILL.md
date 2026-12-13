@@ -1,228 +1,84 @@
 ---
 name: deep-review
 description: >
-  Orchestrates a three-lens code review by one fresh reviewer (what broke, craft,
-  foresight) — invoke before shipping substantial work, and before /close. Turns findings
-  into a critical path. Triggers on '/deep-review', 'review this code', 'what did I miss',
-  'before I ship this', 'check for regressions'.
-allowed-tools: [Read, Glob, Grep, Agent]
+  Orchestrates a cold check by a fresh Claude, required before shipping or writing down a
+  verdict. Four modes: a change (what broke, craft, foresight), a whole repo, a claim of
+  done (against its falsifier), a written record (as its next reader). Triggers on
+  '/deep-review', 'review this', 'is this repo healthy', 'check this handoff'.
+allowed-tools: [Read, Glob, Grep, Bash, Agent]
 ---
 
-# /deep-review — the titans, a code review triad
+# /deep-review — one cold checker, four modes
 
-One fresh reviewer, three lenses, one synthesis. The reviewer is a subagent so that it reads the change cold; it holds all three lens briefs itself rather than splitting them across three agents.
+Good checking is a fresh Claude, reading cold, trying to refute rather than help, re-measuring through its own probe, and citing the command it ran and the value it saw. The session that made something can only establish that it agrees with itself; a reader without that context finds what the author cannot, and that is position, not ability.
 
-## When to Use
+This skill routes a check to the right mode. The checker itself is one agent, **`batterie:essayeur`**, which ships in this plugin: its prompt holds what every mode shares (cold, refute, own probe, cite, plausible for the unsettled, a budget line), and it reads its mode's file itself. So a dispatch is short: name the mode, give the scope.
 
-- **After substantial work** — Before /close, when a feature/fix/refactor is "done"
-- **Before shipping** — Final quality gate
-- **Periodic hygiene** — "What's rotting that I haven't noticed?"
+## When to use
 
-## When NOT to Use
+Before shipping substantial work, before writing a verdict a future session will trust (a `bon done`, a "fixed", a report), when inheriting a repo or when something feels off, and before committing a handoff. Pick the mode by what you have.
 
-- Quick fixes under 50 lines
-- Exploratory spikes
-- Throwaway scripts (unless they stopped being throwaway)
-- When you need speed over thoroughness
+### Pick the mode
 
-## Beyond Code Review
+| You have… | Mode | Read |
+|-----------|------|------|
+| A diff, a commit range, or "everything touched this session", before it ships | **change**: three lenses (what broke, craft, foresight) and a synthesis | [references/change.md](references/change.md) |
+| A whole codebase, and a feeling something is off, or an unfamiliar repo to inherit | **repo**: measure first with `scripts/metrics.py`, then three lenses (cracks, dustballs, goofs) | [references/repo.md](references/repo.md) |
+| Work someone says is done, with its done-criteria and a falsifier | **claim**: weighed against both, refuted or upheld per axis | [references/claim.md](references/claim.md) |
+| A handoff, close note, doc or report about to be committed or relayed | **record**: read as its next uninformed reader | [references/record.md](references/record.md) |
 
-The three-lens pattern works for more than code. The underlying structure (memory/craft/foresight) applies to any artifact worth reviewing thoroughly:
+Read the mode file's "For the caller" part before dispatching; the agent reads the "For the reviewer" part. If the ask fits none of these, change mode's "Beyond code review" table adapts the three lenses to docs, architecture and process.
 
-| Domain | Mnemosyne asks | Metis asks | Prometheus asks |
-|--------|----------------|------------|-----------------|
-| **Documentation** | What did this edit drop that readers relied on? | Is it clear, accurate and well-structured? | Does it serve future readers? |
-| **Architecture** | Which contract or consumer did this change break? | Is it well-patterned, or fragile and debt-laden? | Does it enable what we're building toward? |
-| **Process** | What used to work that now doesn't? | Is it efficient and clear? | Will it scale with the team? |
-| **CLAUDE.md** | What true guidance did this edit lose? | Is it well-organized, or stale? | What should future Claude know? |
-
-**Discovered Jan 2026:** Used titans pattern to review trousse itself for CLAUDE.md updates. The three lenses surfaced different categories of findings — infrastructure bugs (Epimetheus, the hindsight lens Mnemosyne later replaced), stale references (Metis), undocumented contracts (Prometheus). What earns its keep is the three *lenses*, not three *agents*: one reviewer working through each brief in turn does as well (see "Why one reviewer, not three", below).
-
-**When adapting:** Adjust the reviewer briefs for the domain. The output structure (findings, assumptions, could-not-assess, questions) remains useful regardless of what you're reviewing.
-
-## The Triad
-
-| Titan | Lens | Question | Focus |
-|-------|------|----------|-------|
-| **Mnemosyne** | Memory | "What did this change make the code forget?" | Regressions: callers, contracts, removals, platforms, lost protection |
-| **Metis** | Craft | "Is this well-made, right now, for what it is?" | Clarity, idiom, structure, tests, fragility, debt |
-| **Prometheus** | Foresight | "Does this serve what we're building toward?" | Vision, extensibility, knowledge capture |
-
-**Why these three?** Memory catches what the change broke. Craft ensures current quality. Foresight protects future-you. Small overlaps are fine — they're perspectives, not partitions.
-
-**Why Mnemosyne replaced Epimetheus (Oct 2026).** Regressions are the defects that most often reach our users, and tests catch few of them. A blind test gave reviewers the 39 commits that shipped our 42 known user-facing regressions, plus 39 size-matched ordinary commits, and two blind judges scored the reviews. Epimetheus, the old hindsight lens, caught 19 of 42 but raised about 8 findings on every ordinary commit, roughly 9 in 10 of them false. A plain "review this for regressions" prompt caught 21 at about 3 findings per commit. Mnemosyne caught 26 at about 2 per commit, and her confirmed pile was about 70% real. The edge over the plain prompt is not significant at this size (p = 0.18), and her focus list was written from the same regressions, so expect a smaller edge on new code. Epimetheus's debt and fragility checks moved to Metis. Evidence: banc `regression-dig/review-test/RESULTS.md`.
-
-**Why one reviewer, not three (Nov 2026).** Until batterie 2.26 the three lenses ran as three parallel subagents over the same diff, with the orchestrator synthesising. Anthropic's guidance on folding subagents back into one loop says to split agents by *context* (independent research paths, a verifier that must not share the author's view), not by *problem type*, because splitting by problem type hands the same material to three readers and loses detail at every handoff. A blind test put both forms over the same 78 commits (39 carrying 42 known regressions, 39 ordinary), two runs each, scored by two blind judges with the later history in hand. One reviewer holding all three briefs caught 28 and 27 of the 42 regressions; the three-agent triad caught 27 and 28, a tie inside run-to-run noise. On ordinary commits the single reviewer raised a third fewer findings (8.4 against 12.6 per commit), and the cut fell on false ones: the same ~38 real findings, about 260 false against 418. It cost $0.42 a review against $1.49, and finished in 96 s against 137 s. Mnemosyne's output was the same size either way; what shrank was Metis and Prometheus, by about 40%. The test grades regressions only, so whether the trimmed craft and foresight notes mattered is unmeasured. The one split that stays is by context: the reviewer is still a fresh subagent, because the session that wrote the change can only establish that the change agrees with itself. Evidence: banc `regression-dig/review-test/RESULTS-fold-2026-11.md`.
-
-## Orchestration
-
-### 1. Scope the review
-
-Before dispatching, establish:
-- **What to review** — specific files, directory, or "everything touched this session"
-- **Context available** — CLAUDE.md, README, architecture docs
-- **Goals if known** — roadmap items, intended consumers, lifespan
-
-If scope is unclear, ask. Don't review the entire codebase by accident.
-
-### 2. Dispatch the reviewer
-
-Launch **one** Agent call: `subagent_type: "general-purpose"`, `model: "opus"`. Deep review needs Opus-level reasoning, and a full general-purpose agent reads whole files, where Explore reads excerpts.
-
-The reviewer receives, in one prompt:
-- All three **lens briefs** from [references/REVIEWERS.md](references/REVIEWERS.md), with its "Holding three lenses" paragraph
-- The scoped files/context
-- The output templates (below) and the synthesis instructions from [references/SYNTHESIS.md](references/SYNTHESIS.md)
-- "Review only: do not edit, write or commit anything."
+## Dispatch
 
 ```
 Agent(
-  subagent_type: "general-purpose",
-  model: "opus",
-  description: "deep-review of [scope]",
-  prompt: "[scope] + [all three briefs from REVIEWERS.md] + [output templates] + [SYNTHESIS.md] + review only"
+  subagent_type: "batterie:essayeur",
+  description: "[mode] check of [scope]",
+  prompt: "MODE: [change|repo|claim|record]\n[scope, evidence and anything only you know]"
 )
 ```
 
-It works through the change once per lens, Mnemosyne first, writes each lens's review in its own template, then the synthesis.
+One agent per check, except claim mode, which splits a large close into one narrow essayeur per axis because a do-everything brief overflows and dies before reporting. The agent runs on Opus with Read, Grep, Glob and Bash, and reports without editing.
 
-### 3. Collect the output
+**If the type does not resolve**, the session started before this plugin version arrived: `/reload-plugins` registers it live. Failing that, dispatch `subagent_type: "general-purpose"`, `model: "opus"`, and paste the mode file's reviewer part into the prompt with "Review only: do not edit, write or commit anything."
 
-The reviewer returns three lens reviews and a synthesis. See [Output Structure](#output-structure) below.
+**Callers that never load this skill.** bon's `/close` dispatches `batterie:essayeur` in record mode on every handoff, and board workers dispatch it in claim mode before a card is closed. Their briefs stand on their own; the mode files are where the method lives, so improve it there.
 
-**Partial failures:** If the reviewer times out, errors, or skips a lens:
-- Use what came back (two lenses > none)
-- Say which lens is missing in what you relay ("the Prometheus pass did not come back")
-- Re-run with tighter scope, or for the missing lens alone
+## When not to use
 
-### 4. Relay the synthesis
+- Quick fixes under about 50 lines, exploratory spikes, throwaway scripts
+- When speed matters more than thoroughness
+- Reviewing in the session that wrote the work, without a subagent: it can only confirm the work agrees with itself
 
-The reviewer has already synthesised. Your job is to relay it, not re-write it:
-- Lead with the **critical path** and Mnemosyne's Findings
-- Spot-check any critical finding against the code before you call it a blocker; you hold context the reviewer lacked (what the change was for, what the user said)
-- Keep the lens reviews to hand for anyone who wants the detail
+## What a clean report does not establish
 
-See [references/SYNTHESIS.md](references/SYNTHESIS.md) for what a good synthesis looks like.
+A change review grades the diff it was shown, not the callers it was not; a repo check grades structure and samples files rather than reading every line; a claim upheld holds on the axis briefed, not the ones left out; a clean record read means the reader found nothing that would mislead it within its budget. Relay each with its scope.
 
----
+## Reference files
 
-## Output Structure (All Lenses)
+| File | When to read |
+|------|--------------|
+| [references/change.md](references/change.md) | Change mode: scope, dispatch, why one reviewer and not three, why not `/code-review`, the output templates |
+| [references/REVIEWERS.md](references/REVIEWERS.md) | Change mode: the three lens briefs (Mnemosyne, Metis, Prometheus) |
+| [references/SYNTHESIS.md](references/SYNTHESIS.md) | Change mode: merging the lenses into a critical path |
+| [references/repo.md](references/repo.md) | Repo mode: the four stages, the lens briefs, filing findings |
+| [references/principles.md](references/principles.md) | Repo mode: the five principles with grading rubrics |
+| [references/suppression.md](references/suppression.md) | Repo mode: what never counts as a finding |
+| [references/evidence.md](references/evidence.md) | Repo mode: the rebuilds the principles were drawn from |
+| [references/claim.md](references/claim.md) | Claim mode: brief shape, refutation method, verdict shape |
+| [references/record.md](references/record.md) | Record mode: what to hunt, report shape |
+| `scripts/metrics.py` | Repo mode, stage 1: `uv run --script <skill base>/scripts/metrics.py <repo>` |
 
-Each lens's review uses this template:
+These cover the four checks this estate runs, not every check worth running; for an artefact that fits none, reason from the shared method above and say which mode you adapted.
 
-```markdown
-## [TITAN] Review
-
-### Findings
-Numbered list of issues, each with:
-- What: the problem
-- Where: file/line/function
-- Severity: critical | warning | note
-- Fix complexity: trivial | moderate | significant
-
-### Assessed Under Assumptions
-State the assumption, then the conditional finding:
-- "Assuming this is a long-lived component: [concern]"
-- "If throwaway prototype, this concern evaporates"
-
-### Could Not Assess
-What's missing that blocks review:
-- "No visibility into intended consumers"
-- "Can't evaluate against patterns — no access to rest of codebase"
-- "Token refresh flow undocumented"
-
-### Questions That Would Sharpen This Review
-Specific, answerable questions:
-- "Is this called by other agents or only orchestration?"
-- "What's the expected lifespan?"
-- "Who are the intended consumers?"
-```
-
-**Mnemosyne uses her own two-pile template** (Findings, then Unresolved), set out in her brief. Read her Findings first. Unresolved is a second pile to work through, not noise: it is where she puts suspected breaks she could not prove from the code alone.
-
-**"Could not assess" is itself diagnostic.** A codebase that leaves Prometheus constantly asking "what are we building toward?" has a documentation problem worth surfacing.
-
----
-
-## Synthesis Output
-
-After the three lens passes, the reviewer produces:
-
-```markdown
-## Review Triad Synthesis
-
-### High-Priority Findings (Multiple Lenses)
-| Finding | Mn | M | P | Action |
-|---------|----|---|---|--------|
-| [issue] | ✓  | ✓ | — | [fix]  |
-
-### Conflicts Reveal Trade-offs
-| Trade-off | Metis says | Prometheus says | Resolution |
-|-----------|------------|-----------------|------------|
-| [tension] | [position]| [position]      | [decision] |
-
-### "Could Not Assess" → Documentation Debt
-Repeated across lenses:
-- [gap] — [what's needed]
-
-### Critical Path Before Shipping
-| # | Issue | Risk | Fix Complexity |
-|---|-------|------|----------------|
-
-### Lower Priority (Track as Tech Debt)
-- [items to track but not block on]
-
-### Questions to Resolve
-1. [question surfaced by review]
-```
-
----
-
-## Reference Files
-
-| Reference | When to Read |
-|-----------|--------------|
-| [REVIEWERS.md](references/REVIEWERS.md) | Detailed briefs for each Titan |
-| [SYNTHESIS.md](references/SYNTHESIS.md) | Patterns for merging outputs, handling conflicts |
-
----
-
-## Observed Cost
-
-In the Nov 2026 test on 78 real commits (Opus 5.5 on Vertex), one reviewer holding all three lenses took a median of $0.42 and 96 s per commit; the old three-agent form took $1.49 and 137 s. Mnemosyne's pass costs most where the changed code is widely used, because she traces outward to callers and consumers.
-
-If the reviewer seems to be looping, it usually indicates unclear scope — consider interrupting and re-scoping rather than waiting it out.
-
-## Anti-Patterns
+## Anti-patterns
 
 | Pattern | Problem | Fix |
 |---------|---------|-----|
-| Vague scope | The reviewer loops, misses focus | Explicit file list or "changes since X" |
-| Skip synthesis | Three reports, no action | Always synthesize findings |
-| Splitting the lenses across three agents again | Three times the cost, half again the findings, no extra catches (Nov 2026 test) | One reviewer, three passes |
-| Reviewing in the authoring session | It can only find that the change agrees with itself | A fresh subagent, always |
-| Reading only the last message of a headless (`claude -p`) run | A background subagent can give the orchestrator one more turn after it wrote the synthesis, so the final message is a one-line note (12 of 156 scripted runs in the Nov 2026 test) | Capture with `--output-format stream-json` and take the last message that carries the synthesis |
-| Ignore partial failures | Miss perspectives | Say which lens is missing, proceed with the rest |
-| Review before work is "done" | Premature review | Complete the feature first |
-| Every finding read at equal weight | Real breaks drown in notes | Mnemosyne's Findings first, then her Unresolved, then the rest |
-
----
-
-## Integration with /open and /close
-
-```
-/open
-  ↓
-[substantial work]
-  ↓
-/deep-review  ← you are here
-  ↓
-[address critical findings]
-  ↓
-/close
-```
-
-**/deep-review findings can feed into /close:**
-- Critical issues → "Now" bucket (fix before closing)
-- Lower priority → "Next" bucket (create tracker items)
-- Documentation debt → handoff Gotchas section
+| Checking in the authoring session | It can only find that the work agrees with itself | A fresh `batterie:essayeur`, always |
+| Vague scope | The checker loops or sweeps | An explicit file list, commit range or artefact path |
+| One claim-mode essayeur for a whole large close | Overflows and dies before reporting | One narrow essayeur per axis |
+| Pasting a record's text instead of its path | Proofreading, not verification | Give the path; let it check the claims against the estate |
+| Relaying a clean result without its scope | A scoped pass gets read as a general one | Say what was checked and what was not |
+| Splitting change or repo mode's lenses across three agents | Two to three times the cost, no extra real catches (Nov 2026 tests) | One reviewer, three passes |

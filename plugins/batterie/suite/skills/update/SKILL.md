@@ -484,7 +484,7 @@ Four batterie tools install a CLI with `uv tool install`, and since batterie-de-
 | passe | `passe` | |
 | sonner | `sonner` | |
 
-Plus **deglacer**, shipped in `trousse/wheels/`: converge it the same way *if it is already installed* (`command -v deglacer`), never install it unasked.
+Plus **deglacer**, the transcript parser, shipped beside bon's own wheel in `bon/wheels/` (in `trousse/wheels/` until 13 Dec 2026): converge it the same way *if it is already installed* (`command -v deglacer`), never install it unasked. `publish.py`'s `RIDER_CLIS` does the same after a publish from bon.
 
 **Do NOT compare the plugin version against the CLI version.** Every vendored plugin.json carries the stamped **suite** version while each CLI reports its own number — they differ by design (batterie-de-savoir-zojide / batterie-de-savoir-japoca). The truthful signal is whether the installed CLI came from the wheel this plugin now ships.
 

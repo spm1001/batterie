@@ -811,13 +811,10 @@ wheels = [
 [[package]]
 name = "jeton"
 version = "1.6.1"
-source = { path = "wheels/jeton-1.6.1-py3-none-any.whl" }
+source = { editable = "jeton" }
 dependencies = [
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
-]
-wheels = [
-    { filename = "jeton-1.6.1-py3-none-any.whl", hash = "sha256:806ef72d51f7aa577ca9bf339997f66c84dfdabfb54327ebf696bcd3ecfdf942" },
 ]
 
 [package.metadata]
@@ -828,6 +825,9 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1.0" },
 ]
 provides-extras = ["dev"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "jsonschema"
@@ -1149,7 +1149,7 @@ dev = [
 requires-dist = [
     { name = "beautifulsoup4", marker = "extra == 'extraction'", specifier = ">=4.15.0" },
     { name = "httpx", extras = ["http2"], specifier = ">=0.28.1" },
-    { name = "jeton", path = "wheels/jeton-1.6.1-py3-none-any.whl" },
+    { name = "jeton", editable = "jeton" },
     { name = "markdown", specifier = ">=3.10.3" },
     { name = "markitdown", extras = ["pdf"], marker = "extra == 'extraction'", specifier = ">=0.1.7" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.0.0,<3.0.0" },

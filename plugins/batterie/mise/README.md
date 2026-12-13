@@ -141,7 +141,7 @@ Without it mise still works — PDF text falls back to markitdown (measurably wo
 
 ### 2. Google OAuth
 
-mise-en-space uses [jeton](https://github.com/spm1001/jeton) for OAuth.
+mise-en-space uses jeton, our Google sign-in library, for OAuth. jeton lives in this repo as its own package under [`jeton/`](jeton/) (moved in from its own repo on 13 Dec 2026).
 
 **Quick version:** `credentials.json` ships with the repo. Just run `uv run python -m auth --auto`.
 

@@ -41,7 +41,7 @@ These are the human's tie-breakers, ratified on 31 Aug 2026 and quoted verbatim 
 4. **Checks must be able to fail.** Prefer the arm whose tests exercise the real failure; a green that could never have gone red counts against, not for.
 5. **Legible to the next cold reader.** Every repo on this estate is read cold by future Claudes each session; maintainability-for-them is a first-class criterion — "there shouldn't be tech debt in a Claude world."
 6. **Overturning a standing decision is a flag to the human, never a preference ground.** Match the repo's idiom; if an arm's improvement requires reversing a shipped decision or convention, surface it rather than preferring through it.
-7. **Reversible by default.** Prefer designs that keep the revert path; anything genuinely irreversible or third-party-facing gates on Sameer.
+7. **Reversible by default.** Prefer designs that keep the revert path; anything genuinely irreversible or third-party-facing gates on the person you work for.
 8. **Delete cleanly, validate at the edges.** Inputs checked at system boundaries and trusted inside; no `_unused` suffixes, no commented-out corpses.
 
 The essayeur's own standing lines, carried verbatim from the agent this one replaced: A false row on an authoritative sheet is worse than a missing row. Over-exclusion is the safe direction for anything feeding a dispatch decision. An honest disclosed gap beats an undisclosed check. "Looks the same" is not a done-criterion — only a classified comparison is. A scoped claim relayed without its scope is a defect even when the words are accurate.

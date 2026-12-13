@@ -36,6 +36,7 @@ resources/      MCP resource text (mise://docs/*) + tool-doc registry
 mise_en_space/  The blessed LIBRARY door (mise-en-space-dareti): one class (Mise), search/fetch/do, credentials selected in the constructor — the wheel-consumer contract (glaneur, Garni)
 server.py       MCPServer registration shim (stdio default, --remote for StreamableHTTP) — ≤500 lines, enforced
 apps-script/    Google Apps Script for email attachment extraction (runs in Google, not Python)
+jeton/          Our Google sign-in library: its own package (own pyproject, version, tests), a uv path dependency of mise
 docs/           Design documents and references
 ```
 
@@ -68,6 +69,14 @@ docs/           Design documents and references
 - Shared utilities live at root level — they sit BELOW the layers and never import upward (retry.py's `adapters.http_client` import is the one documented exception)
 - ALL of the above is mechanically enforced by `tests/unit/test_architecture.py` (`LAYER_RULES` for directories, `FILE_RULES` for server.py + root utilities). When adding a module tier, extend the rules — unpoliced tiers are where mass accumulates (server.py hit 1,318 lines before mise-en-space-jimohe)
 - **Module size is policed repo-wide** (mise-en-space-nebewe): every `*.py` under `extractors/`, `adapters/`, `tools/`, `workspace/`, `resources/` is capped at **500 lines**; the modules already over are frozen in `_LEGACY_SIZE_BASELINE` — a **ratchet, not an exemption** (they may only shrink; a shrink over 50 lines fails until the number is lowered). If it trips on code you add, move it to a sibling; raising a baseline is a deliberate act argued in the commit message. Detail: `docs/claude-md-detail.md`.
+
+### jeton/ — the sign-in library (folded in 13 Dec 2026, mise-en-space-ripubi)
+
+jeton wraps `google-auth-oauthlib` with what it lacks: headless sign-in (`HeadlessError` carries the link), finishing by pasted code, one process minting the link while another listens (how `setup_oauth` works), token refresh and safe token writes. It came in by `git subtree add` with its history; spm1001/jeton is archived. Three facts bite:
+
+- **It is still its own package.** Bump `jeton/pyproject.toml`'s version and `jeton/CHANGELOG.md` for a jeton change; its tests are `uv run pytest jeton/tests` (pytest takes `jeton/` as rootdir, so mise's addopts don't apply) and CI runs them. mise's own floor (`jeton>=1.6`) stays: it is what stops a wheel consumer resolving PyPI's `jeton`, an unrelated placeholder that fails with `cannot import name 'authenticate'`.
+- **It ships as source inside mise, not as a wheel.** batterie vendors `jeton/` with mise (minus `jeton/tests` and its CHANGELOG) and the path source resolves inside the vendored tree, so a push here that touches `jeton/src` is a mise release. There is no separate jeton wheel any more.
+- **Other consumers install it from this repo**: `jeton @ git+https://github.com/spm1001/mise-en-space.git#subdirectory=jeton` (glaneur, receptionnaire, sameer-kit's `lib/gmail_archive.py`), or from the public shelf's vendored copy by commit. Detail: `docs/claude-md-detail.md`.
 
 ### Adapter Specializations
 

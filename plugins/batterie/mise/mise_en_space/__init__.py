@@ -58,9 +58,11 @@ Installing the wheel
 --------------------
 mise's jeton dependency is declared as a bare `Requires-Dist: jeton` —
 uv source maps do not ride wheel metadata — so consumers install it
-themselves alongside the wheel:
+themselves alongside the wheel. jeton lives in this repo's jeton/
+folder (mise-en-space-ripubi, 13 Dec 2026):
 
-    uv pip install mise_en_space-*.whl "jeton @ git+https://github.com/spm1001/jeton.git"
+    uv pip install mise_en_space-*.whl ./jeton
+    # or, from git: "jeton @ git+https://github.com/spm1001/mise-en-space.git#subdirectory=jeton"
 
 Error contract
 --------------

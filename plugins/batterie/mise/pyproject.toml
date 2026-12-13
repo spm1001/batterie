@@ -140,7 +140,11 @@ format-command = "ruff format --stdin-filename {filename}"
 default-groups = []
 
 [tool.uv.sources]
-jeton = { path = "wheels/jeton-1.6.1-py3-none-any.whl" }
+# jeton (our Google sign-in library) lives in this repo as its own package
+# since 13 Dec 2026 (mise-en-space-ripubi); spm1001/jeton is archived. Editable
+# so a jeton edit is live in mise's env without a reinstall. Wheel consumers
+# don't see this map: see mise_en_space/__init__.py for how they get jeton.
+jeton = { path = "jeton", editable = true }
 
 [dependency-groups]
 dev = [

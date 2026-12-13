@@ -1,0 +1,37 @@
+[project]
+name = "jeton"
+version = "1.6.1"
+description = "Google OAuth for Python — three-mode auth flow with auto-refresh"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "google-auth>=2.63.1",
+    "google-auth-oauthlib>=1.5.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/spm1001/mise-en-space/tree/main/jeton"
+Repository = "https://github.com/spm1001/mise-en-space"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jeton"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

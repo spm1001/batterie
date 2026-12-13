@@ -72,6 +72,8 @@ Findings feed `/close`: critical issues into "Now" (fix before closing), lower p
 
 ### Why this shape
 
+**Which reviewer the numbers below describe.** Every figure in this section was measured on a `general-purpose` Opus reviewer whose prompt inlined the lens files. Since 13 Dec 2026 the reviewer is `batterie:essayeur`, reading the same files itself under a prompt that adds a refute-first core; that arm has not been re-measured (trousse-dociwa), so quote these numbers as the old arm's.
+
 **Why these three?** Memory catches what the change broke. Craft ensures current quality. Foresight protects future-you. Small overlaps are fine — they're perspectives, not partitions.
 
 **Why Mnemosyne replaced Epimetheus (Oct 2026).** Regressions are the defects that most often reach our users, and tests catch few of them. A blind test gave reviewers the 39 commits that shipped our 42 known user-facing regressions, plus 39 size-matched ordinary commits, and two blind judges scored the reviews. Epimetheus, the old hindsight lens, caught 19 of 42 but raised about 8 findings on every ordinary commit, roughly 9 in 10 of them false. A plain "review this for regressions" prompt caught 21 at about 3 findings per commit. Mnemosyne caught 26 at about 2 per commit, and her confirmed pile was about 70% real. The edge over the plain prompt is not significant at this size (p = 0.18), and her focus list was written from the same regressions, so expect a smaller edge on new code. Epimetheus's debt and fragility checks moved to Metis. Evidence: banc `regression-dig/review-test/RESULTS.md`.

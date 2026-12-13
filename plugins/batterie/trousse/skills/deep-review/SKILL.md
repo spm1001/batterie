@@ -4,7 +4,7 @@ description: >
   Orchestrates a three-lens code review by one fresh reviewer (what broke, craft,
   foresight) — invoke before shipping substantial work, and before /close. Turns findings
   into a critical path. Triggers on '/deep-review', 'review this code', 'what did I miss',
-  'before I ship this', 'check for regressions'. (user)
+  'before I ship this', 'check for regressions'.
 allowed-tools: [Read, Glob, Grep, Agent]
 ---
 

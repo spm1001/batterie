@@ -5,7 +5,6 @@ description: >
   BEFORE running jq on any .jsonl under ~/.claude/ or searching session history. Triggers
   on 'what happened last session', 'find when we discussed', 'parse session', 'token
   usage', 'resume a teleport session', 'not in the --resume list'. Not for git history.
-  (user)
 allowed-tools: [Bash, Read, Grep, Glob]
 ---
 

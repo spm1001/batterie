@@ -137,6 +137,6 @@ Many built-in Claude Code skills are force-disabled via `CCR_SKILL_OVERRIDES` â€
 - [ ] Python 3.11 here vs 3.10 on Desktop â€” don't pin to 3.10 limitations
 - [ ] Frontmatter rules from `cowork-desktop.md` still apply: flat, quoted `description`, comma-separated `allowed-tools`, no `requires:`, no "claude" in the name
 
-## One conflict in your own tooling
+## The (user) tag: settled
 
-`skill-forge/scripts/lint_skill.py` emits `[description_user_tag] Missing (user) tag for user-defined skills`, while `cowork-environment.md` lists a `(user)` suffix in the description as something that **breaks Cowork** and silently drops the skill. Both cannot be satisfied. The `(user)` marker appears in the rendered skill list at runtime, which suggests the platform adds it rather than the author, so the Cowork rule is the one to obey and the lint check is the one to soften.
+Until 13 Dec 2026 `skill-forge/scripts/lint_skill.py` asked for a `(user)` tag at the end of every description, while `cowork-environment.md` lists that suffix as something that **breaks Cowork** and silently drops the skill. The two could not both be satisfied. The guess that the platform adds the tag was wrong: a skill listing shows `(user)` only on skills whose source description ends with it. So the Cowork rule won. The tag is gone from the batterie skills, and lint now flags a description that still carries it (trousse-lecuto, trousse-vosujo).

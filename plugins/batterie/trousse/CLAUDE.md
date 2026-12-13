@@ -52,7 +52,7 @@ The plugin system discovers skills from `skills/*/SKILL.md` — no hooks, no set
 
 ### Conventions
 
-- Description ends with `(user)` tag for user-facing skills
+- Descriptions carry no `(user)` tag (dropped 13 Dec 2026, trousse-lecuto): the plugin prefix shows provenance, the tag costs listing budget, and Cowork drops skills carrying it. skill-forge's lint now flags it.
 - `user-invocable: false` for skills loaded programmatically (companion skills)
 - Reference files live in `references/` subdirectory, linked from main SKILL.md
 

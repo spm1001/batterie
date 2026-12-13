@@ -5,7 +5,7 @@ description: >
   Orchestrates browser automation with `passe` over Chrome CDP — read pages, take
   screenshots (desktop or mobile), fill forms, capture network traffic — required BEFORE
   any `passe` command. Triggers on 'screenshot a page', 'what does this page look like on
-  mobile', 'fetch this page', 'fill out this form', 'log into this site'. (user)
+  mobile', 'fetch this page', 'fill out this form', 'log into this site'.
 ---
 
 # Passe Cookbook

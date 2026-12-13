@@ -1,6 +1,6 @@
 ---
 name: diagram
-description: Orchestrates diagram creation with iterative render-and-check workflow. Invoke FIRST when asked to 'create a diagram', 'Venn diagram', 'flow chart', 'architecture diagram', 'visualize this' — ensures CRAP-principled self-critique before showing user, preventing amateur layouts and low-contrast text. Defaults to Sameer's house style (the house-style skill) unless the diagram is ITV-branded or another style is named. (user)
+description: Orchestrates diagram creation with iterative render-and-check workflow. Invoke FIRST when asked to 'create a diagram', 'Venn diagram', 'flow chart', 'architecture diagram', 'visualize this' — ensures CRAP-principled self-critique before showing user, preventing amateur layouts and low-contrast text. Defaults to Sameer's house style (the house-style skill) unless the diagram is ITV-branded or another style is named.
 allowed-tools: [Bash, Write, Read, Skill]
 ---
 

@@ -220,7 +220,9 @@ def check_description(frontmatter: dict) -> list[Check]:
 
     desc = desc.strip()
 
-    # Length check
+    # Length check. The error is Claude Code's own limit (it rejects a
+    # description over 1,024 characters); the warning is SKILL.md's 350 advice,
+    # where the shared listing budget starts dropping descriptions.
     if len(desc) > 1024:
         checks.append(Check(
             name="description_length",
@@ -235,7 +237,7 @@ def check_description(frontmatter: dict) -> list[Check]:
             message=f"Description too short ({len(desc)} chars, aim for 150-350)",
             severity="warning"
         ))
-    elif len(desc) > 400:
+    elif len(desc) > 350:
         checks.append(Check(
             name="description_length",
             passed=False,
@@ -304,21 +306,25 @@ def check_description(frontmatter: dict) -> list[Check]:
             suggestion="Add: Triggers on 'phrase1', 'phrase2'"
         ))
 
-    # (user) tag check
-    if desc.endswith('(user)'):
+    # (user) tag check — inverted 2026-12-13 (trousse-lecuto, trousse-vosujo).
+    # The tag is authored, not added by the platform: a skill listing shows it
+    # only on skills whose source description ends with it. It tells the reader
+    # nothing the plugin prefix doesn't, spends 7 characters of the listing
+    # budget every skill shares, and Cowork drops skills that carry it
+    # (references/cowork-environment.md). So lint now asks for it to go.
+    if desc.rstrip().endswith('(user)'):
         checks.append(Check(
             name="description_user_tag",
-            passed=True,
-            message="Has (user) tag"
+            passed=False,
+            message="Description ends with a (user) tag, which costs listing budget and breaks Cowork",
+            severity="info",
+            suggestion="Drop the trailing ' (user)'"
         ))
     else:
         checks.append(Check(
             name="description_user_tag",
-            passed=False,
-            message="Missing (user) tag for user-defined skills",
-            severity="info",
-            auto_fixable=True,
-            suggestion="Add ' (user)' at end of description"
+            passed=True,
+            message="No (user) tag"
         ))
 
     # Vague pattern detection

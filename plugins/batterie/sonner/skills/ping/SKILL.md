@@ -4,7 +4,7 @@ description: >
   Orchestrates messages between Claude Code sessions and starting a Claude in a named repo
   — load BEFORE any SendMessage, ListAgents or sonner call, and when a peer message
   arrives. Triggers on 'message the other session', 'start a Claude in that repo', 'spawn
-  a session on tube', 'sonner', 'cross-session'. (user)
+  a session on tube', 'sonner', 'cross-session'.
 ---
 
 # Peer messaging

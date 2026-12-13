@@ -5,7 +5,7 @@ description: >
   actions carry execution detail, understanding.md provides the frame.
   Replaces plan mode for work that spans sessions. Triggers on 'plan this',
   'how should we approach', or when about to enter plan mode for non-trivial
-  work. (user)
+  work.
 allowed-tools: [Read, Glob, Grep, Bash, Edit, Write, Agent, AskUserQuestion]
 ---
 

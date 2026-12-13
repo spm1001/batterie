@@ -4,7 +4,7 @@ description: >
   Orchestrates skill work in two modes: write (required before writing or editing any
   SKILL.md: lint, description score, register) and probe (a blank-slate Claude for cold
   critique, eval baselines or a plugin install as a new user). Triggers on 'new skill',
-  'edit SKILL.md', 'can I share this', 'fresh claude', 'test plugin install'. (user)
+  'edit SKILL.md', 'can I share this', 'fresh claude', 'test plugin install', 'ardoise'.
 allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, Agent, AskUserQuestion]
 ---
 
@@ -223,7 +223,7 @@ Creates `.skill` file (zip format) for distribution.
 - [ ] Description is third-person ("Orchestrates", not "Use")
 - [ ] Description includes trigger AND method AND timing
 - [ ] Description is 350 characters or fewer (the shared listing budget, under CSO Patterns)
-- [ ] Description ends with `(user)` tag for user-defined skills
+- [ ] Description carries no `(user)` tag: the plugin prefix already says where a skill comes from, the tag spends 7 characters of the shared listing budget, and Cowork drops skills that carry it
 - [ ] References one level deep from SKILL.md
 - [ ] YAML frontmatter has name and description only
 
@@ -362,7 +362,7 @@ Orchestrates {domain} using `{cli}` command.
 ```markdown
 ---
 name: kebab-case-name
-description: [ACTION VERB] + [LIFECYCLE CONTEXT] + [METHOD/VALUE]. Triggers on 'phrase1', 'phrase2'. (user)
+description: [ACTION VERB] + [LIFECYCLE CONTEXT] + [METHOD/VALUE]. Triggers on 'phrase1', 'phrase2'.
 ---
 
 # Skill Title

@@ -4,7 +4,7 @@ description: >
   Orchestrates GTD on Todoist — required before any Todoist operation through `accomplis`,
   carrying what the CLI can't: each person's structure, outcome vs activity language,
   workspace vs personal. Triggers on 'weekly review', 'is this a good outcome', 'clean up
-  outcomes', 'am I overcommitting', 'reorder my queue'. (user)
+  outcomes', 'am I overcommitting', 'reorder my queue'.
 allowed-tools: ["Bash(accomplis:*)", Read, AskUserQuestion]
 ---
 

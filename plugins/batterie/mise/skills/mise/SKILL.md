@@ -4,7 +4,7 @@ description: >
   Orchestrates Google Workspace through the mise MCP tools (search, fetch, do) — load
   before using them. Covers Drive and Gmail research, Docs and Sheets, inbox triage, email
   drafts, calendar booking and free slots. Triggers on 'search Drive', 'search Gmail',
-  'fetch this document', 'draft an email', 'book a meeting', 'when are they free'. (user)
+  'fetch this document', 'draft an email', 'book a meeting', 'when are they free'.
 allowed-tools: [Bash, Read, "mcp__plugin_mit_mise__*", "mcp__mise__*"]
 ---
 

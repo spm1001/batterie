@@ -39,7 +39,7 @@ repo/
 ```markdown
 ---
 name: {domain}-{action}
-description: Orchestrates {domain} workflows using `{cli}` command. Triggers on '{trigger1}', '{trigger2}'. Provides semantic understanding of {domain concepts}. (user)
+description: Orchestrates {domain} workflows using `{cli}` command. Triggers on '{trigger1}', '{trigger2}'. Provides semantic understanding of {domain concepts}.
 ---
 
 # {Domain} Skill

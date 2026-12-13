@@ -177,8 +177,13 @@ Present the full hierarchy (capture `bon list` to a file and Read it).
 Three checks:
 
 1. **The Calvino test:** Read outcome titles in sequence. Does it narrate?
-2. **The cold-start test:** Pick the hardest action. Could a fresh Claude
-   execute it from the brief + understanding.md alone?
+2. **The cold-start test:** Pick the hardest action and hand it to a fresh
+   reader rather than imagining one: one Agent call (general-purpose) whose
+   prompt is only the `bon show ID` output and the path to understanding.md,
+   asking "what would you need to ask before starting this?". No questions
+   passes; each question is a gap to fill in the brief. Asking yourself whether
+   a fresh Claude could do it is the check agents skip or pass by construction
+   (trousse-kujaji, 13 Dec 2026), because you hold the context it would lack.
 3. **The frame test:** Does understanding.md cover everything cross-cutting?
 
 Iterate until the user is satisfied. The hierarchy IS the plan — there's

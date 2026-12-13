@@ -1204,7 +1204,9 @@ for root in sys.argv[1:]:
                     continue
                 target = (pp.parent / s["path"]).resolve()
                 inside = str(target).startswith(str(pp.parent.resolve()) + os.sep)
-                if not inside or not target.exists():
+                # A folder target must still hold its project (an exclude
+                # that ate jeton/pyproject.toml would leave the dir standing).
+                if not inside or not target.exists() or (target.is_dir() and not (target / "pyproject.toml").is_file()):
                     bad.append(f"{pp}: {name} -> {s['path']}")
 print("\n".join(bad))
 PYEOF

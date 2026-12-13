@@ -46,14 +46,14 @@ The `claude.json` is copied from the real one (preserving onboarding state and f
 
 **Keep the working directory outside your real `$HOME`.** Claude Code walks *up* from the cwd looking for project config (`<ancestor>/.claude/settings.json`, `skills/`, `rules/`, `CLAUDE.md`), and your real `~/.claude` is an ancestor of every directory under home. A replaced `HOME` cannot move the cwd's ancestors, so a probe run in `~/scratch/x` or `~/repos/y` sees your hooks, skills and rules again (measured 2026-09-22, 2026-11-30 and 2026-12-13: user skills in the init event, a SessionStart hook firing, the repo's CLAUDE.md quoted back). So ardoise **refuses** a cwd under your real `$HOME` (exit 2, with the copy command in the message); `--allow-home-cwd` is the deliberate override when you want that context loaded. `/tmp` is safe; copy a world you need the subject to see to `/tmp/<name>` or `/var/tmp/<name>` first. A repo outside `$HOME` still contributes its own CLAUDE.md, which is usually what you meant. To check a run was bare, read the init event: no user skill names in `slash_commands`, and no `hook_started` events before it.
 
-**The sandbox turns off claude.ai's plugin and skill sync.** Claude Code copies the plugins and skills enabled on your claude.ai account into any HOME signed in with it, about every ten minutes, so a sandbox used to be blank only until the first sync landed (seen 2026-09-26: three minutes in, every request carried 6.4k tokens of your plugins' listings). ardoise merges `"syncClaudeAiPlugins": false, "syncClaudeAiSkills": false` into the sandbox's `settings.json` on every run, reused `--home` sandboxes included; a key already set is left alone.
+**The sandbox turns off claude.ai's plugin and skill sync.** Claude Code copies the plugins and skills enabled on your claude.ai account into any HOME signed in with it, about every ten minutes, so a sandbox used to be blank only until the first sync landed (seen 2026-09-26: three minutes in, every request carried 6.4k tokens of your plugins' listings). ardoise merges `"syncClaudeAiPlugins": false, "syncClaudeAiSkills": false` into the sandbox's `settings.json` on every run, reused `--home` sandboxes included; a key already set is left alone. It's a guard, not a measured cure: on 13 Dec 2026 (CC 2.1.346) a sandbox with sync left on also stayed blank, through 18 minutes of probes and one session that stayed alive for six, so the September fill no longer reproduces here. The guard costs nothing, and it holds if the sync comes back.
 
 ## Usage
 
 The script lives in the trousse part of the batterie plugin. Resolve the path:
 
 ```bash
-SCRIPT="${CLAUDE_PLUGIN_ROOT}/trousse/scripts/ardoise.sh"
+SCRIPT="${CLAUDE_PLUGIN_ROOT:-}/trousse/scripts/ardoise.sh"   # the batterie plugin root holds trousse/
 # Fallback if CLAUDE_PLUGIN_ROOT isn't set in the calling context:
 [ -x "$SCRIPT" ] || SCRIPT=$(find ~/.claude/plugins/cache -path "*/batterie/*/trousse/scripts/ardoise.sh" 2>/dev/null | sort -rV | head -1)
 ```

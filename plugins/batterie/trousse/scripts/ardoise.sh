@@ -22,6 +22,8 @@
 #              recipe for multi-step tests (marketplace add -> install -> verify).
 #              Seeded once; reused as-is thereafter (accumulated state survives).
 # --keep     : temp HOME as usual, but skip the cleanup trap and print its path.
+# --save-transcript DIR : on exit (failure included), copy the sandbox's session
+#              transcripts (.claude/projects/) into DIR before any cleanup.
 # --cwd DIR  : run the subject with CWD=DIR (both modes; sets START_DIR, so the
 #              seeder pre-trusts it). Equivalent to the bare-dir positional, which
 #              print mode now honours too. Default stays /tmp. A DIR under your
@@ -54,6 +56,7 @@ START_DIR=""
 SANDBOX_HOME_ARG=""
 KEEP=false
 ALLOW_HOME_CWD=false
+SAVE_TRANSCRIPT_DIR=""
 EXTRA_ENV=()
 PATH_PREPENDS=()
 
@@ -105,6 +108,15 @@ while [[ $# -gt 0 ]]; do
         --allow-home-cwd)
             ALLOW_HOME_CWD=true
             shift
+            ;;
+        --save-transcript)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --save-transcript requires a directory path" >&2
+                exit 1
+            fi
+            mkdir -p "$2"
+            SAVE_TRANSCRIPT_DIR="$(cd "$2" && pwd)"
+            shift 2
             ;;
         --cwd)
             if [[ $# -lt 2 || ! -d "$2" ]]; then
@@ -178,6 +190,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 START_DIR="${START_DIR:-/tmp}"
+# Absolute from here on: the seeder writes it into claude.json as a trust key,
+# and a relative key trusts nothing (cold review, 2026-12-13).
+if [[ ! -d "$START_DIR" ]]; then
+    echo "Error: working directory does not exist: $START_DIR" >&2
+    exit 1
+fi
+START_DIR="$(cd "$START_DIR" && pwd)"
 
 # Refuse a working directory under the caller's real HOME. Claude Code walks UP
 # from the cwd for project config (<ancestor>/.claude/settings.json, skills/,
@@ -284,6 +303,7 @@ done
 
 # ── Build isolated HOME ──────────────────────────────────────────────
 
+DELETE_SANDBOX=false
 if [[ -n "$SANDBOX_HOME_ARG" ]]; then
     # Persistent, named HOME — reused across invocations, never auto-deleted.
     SANDBOX_HOME="$SANDBOX_HOME_ARG"
@@ -293,9 +313,25 @@ else
     if [[ "$KEEP" == true ]]; then
         echo "ardoise: sandbox HOME kept at $SANDBOX_HOME" >&2
     else
-        trap 'rm -rf "$SANDBOX_HOME"' EXIT
+        DELETE_SANDBOX=true
     fi
 fi
+
+# On exit: copy the session transcripts out if asked, then delete a temp HOME.
+# --save-transcript exists because stdout stream-json truncated mid-run on 4 of
+# 40 spawns in the 2026-09-22 mise pilot while the runs completed, and the
+# sandbox transcript was the only other record (trousse-rojiji). The trap runs
+# on failure too, which is when the transcript matters most.
+on_exit() {
+    if [[ -n "$SAVE_TRANSCRIPT_DIR" && -d "$SANDBOX_HOME/.claude/projects" ]]; then
+        cp -R "$SANDBOX_HOME/.claude/projects/." "$SAVE_TRANSCRIPT_DIR/" \
+            && echo "ardoise: transcripts saved to $SAVE_TRANSCRIPT_DIR" >&2
+    fi
+    if [[ "$DELETE_SANDBOX" == true ]]; then
+        rm -rf "$SANDBOX_HOME"
+    fi
+}
+trap on_exit EXIT
 
 # Seed only a fresh sandbox. A reused --home that's already been seeded keeps
 # its accumulated state (installed plugins, added marketplaces) — that's the point.
@@ -344,6 +380,31 @@ PYEOF
         # Claude reads config from $HOME/.claude.json (symlink), not .claude/claude.json
         ln -s "$SANDBOX_HOME/.claude/claude.json" "$SANDBOX_HOME/.claude.json"
     fi
+fi
+
+# Trust this run's START_DIR even in a reused --home: the seeder above runs
+# once, so a later run in a different directory found no trust entry and an
+# interactive session hit the trust dialog (print mode skips it; measured
+# 2026-12-13, trousse-jomidi). Adds an entry only when it is missing.
+if [[ -f "$SANDBOX_HOME/.claude/claude.json" ]]; then
+    python3 - "$SANDBOX_HOME/.claude/claude.json" "$START_DIR" << 'PYEOF'
+import json, sys
+path, start_dir = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    cfg = json.load(f)
+projects = cfg.setdefault("projects", {})
+if start_dir not in projects:
+    projects[start_dir] = {
+        "allowedTools": [], "mcpContextUris": [], "mcpServers": {},
+        "enabledMcpjsonServers": [], "disabledMcpjsonServers": [],
+        "hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True,
+        "projectOnboardingSeenCount": 0,
+        "hasClaudeMdExternalIncludesApproved": False,
+        "hasClaudeMdExternalIncludesWarningShown": False,
+    }
+    with open(path, "w") as f:
+        json.dump(cfg, f, indent=2)
+PYEOF
 fi
 
 # Stop claude.ai's plugin and skill sync filling the sandbox. CC syncs the
@@ -455,6 +516,9 @@ else
     # too (--model, --tools, --system-prompt, --strict-mcp-config ...), so a stripped
     # sandbox can be talked to, not only scripted. The ${...+...} form keeps bash 3.2
     # (stock macOS) quiet under set -u when no flags were given.
-    exec env -i "${ENV_VARS[@]}" TERM="${TERM:-xterm-256color}" \
+    # No exec here: the EXIT trap must outlive claude to save transcripts and
+    # delete a temp HOME. Until 2026-12-13 this line exec'd, so the trap never
+    # ran and every interactive temp sandbox was left behind in /tmp.
+    env -i "${ENV_VARS[@]}" TERM="${TERM:-xterm-256color}" \
         bash -c 'cd "$1" && shift && exec claude "$@"' _ "$START_DIR" ${CLAUDE_ARGS[@]+"${CLAUDE_ARGS[@]}"}
 fi

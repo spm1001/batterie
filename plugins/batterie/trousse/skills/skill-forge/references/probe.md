@@ -79,7 +79,7 @@ echo "Design a work tracker" | "$SCRIPT" -p --stdin --max-turns 1
 "$SCRIPT" -p --cwd /tmp/some-world "What does the README promise?"
 ```
 
-Print mode runs in `/tmp` by default; `--cwd DIR` runs the subject in a chosen directory (the seeder pre-trusts it, so no trust dialog blocks the run). Keep `DIR` outside `$HOME` (How It Works, above). Claude flags that take a value are read from `claude --help`, so `--effort high`, `--max-budget-usd 5` and a bare `--resume <id>` pair correctly; end the flags with `--` before the prompt.
+Print mode runs in `/tmp` by default; `--cwd DIR` runs the subject in a chosen directory (ardoise pre-trusts it, so no trust dialog blocks the run). Keep `DIR` outside `$HOME` (How It Works, above). Claude flags that take a value are read from `claude --help`, so `--effort high`, `--max-budget-usd 5` and a bare `--resume <id>` pair correctly; end the flags with `--` before the prompt.
 
 ### Persistent HOME (multi-step tests)
 
@@ -90,7 +90,15 @@ Default runs use a fresh temp HOME, deleted on exit. For a sequence that must sh
 "$SCRIPT" --home /tmp/ardoise-sbx -p "verify it loaded"   # same HOME, accumulated state intact
 ```
 
-`--home DIR` creates the dir if missing, seeds it once (auth + stripped config), and **never auto-deletes** it — so plugins and marketplaces added in one invocation survive to the next. `--keep` is the throwaway-but-inspect variant: a temp HOME that skips the cleanup trap and prints its path to stderr.
+`--home DIR` creates the dir if missing, seeds it once (auth + stripped config), and **never auto-deletes** it — so plugins and marketplaces added in one invocation survive to the next. Each run still trusts its own working directory, so a reused sandbox opened in a new folder skips the trust dialog. `--keep` is the throwaway-but-inspect variant: a temp HOME that skips the cleanup and prints its path to stderr. Without either flag the temp HOME is deleted on exit, in both modes.
+
+### Keeping the transcript
+
+```bash
+"$SCRIPT" -p --save-transcript "$RUN_DIR/transcripts" --output-format stream-json --verbose -- "prompt"
+```
+
+`--save-transcript DIR` copies the sandbox's session files (`.claude/projects/`) into `DIR` on exit, failure included, before any cleanup. Use it for eval runs: stdout's stream-json has been seen to cut off mid-run while the run itself finished (4 of 40 spawns, 2026-09-22), and the sandbox transcript is the only other record.
 
 ### Named holes in the wall (eval harnesses)
 

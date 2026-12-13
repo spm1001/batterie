@@ -163,7 +163,7 @@ Each line in a `.jsonl` file is one JSON object. The `.type` field discriminates
 | `system` | Turn timing, API errors, slash commands | Yes |
 | `summary` | Context compaction | **No** |
 | `queue-operation` | Input typed while Claude busy | Yes |
-| `last-prompt` | Records last user text | No |
+| `last-prompt` | Last user prompt: `lastPrompt` text (often absent) plus a `leafUuid` pointer. Measured 2026-12-13 over 600 sessions: text and pointer 6,287, pointer only 1,877, text only 52 | No |
 | `custom-title` | User-set session name | No |
 | `agent-name` | Session agent name | No |
 | `file-history-snapshot` | File backup state | No |
@@ -280,21 +280,37 @@ Measured 2026-08-26 over 6,347 sessions and ~499k assistant entries: exactly tho
 
 ### user entries (TRIPLE DUTY)
 
-The `user` type serves three purposes. Discriminate with:
+The `user` type serves several purposes, and the human arrives in more than one shape. **Prefer `deglacer --entries --kind human FILE` (or `--summary`)**, which applies every rule below; hand-rolled jq is where these get missed. Measured 2026-12-13 over tube's newest 600 sessions (CC up to 2.1.346):
 
 | Subtype | How to detect | Content shape |
 |---------|--------------|---------------|
-| Human message | `typeof content === "string"`, has `permissionMode` | String |
+| Human, typed or SDK | not `isMeta`, no `toolUseResult`; `promptSource` is `typed`, `sdk`, `queued` … | **String, or an array of `{type:"text"}` blocks** (plus `{type:"image"}` for a paste). Paseo and other SDK clients send the array: 551 of 1,483 human turns |
+| Human slash command | text starting `<command-message>` / `<command-name>`; **no `permissionMode`, no `promptSource`** | Tags: `<command-name>/bon:open</command-name>` + optional `<command-args>`. Usually a string, occasionally a text-block array (65 of 5,375 across all history, mostly `/exit`) |
 | Tool result | Has `toolUseResult` | Array of `{type: "tool_result"}` |
 | Skill/system injection | `isMeta: true` | Array of `{type: "text"}` |
+| Background-task notice | `origin.kind == "task-notification"`; text starting `<task-notification>` | Usually a string (143 entries in the newest 600 sessions, which look human by every older rule) |
+| Machine notes in human form | text starting `<local-command-stdout>` / `-stderr>`, `<bash-stdout>`, `<paseo-system ` (one Claude briefing another), `[Request interrupted by user`, `[sonner opened this chat`, `This session is being continued` (compaction, also flagged `isCompactSummary`) | Either form. `<local-command-stdout>` alone is 3,108 entries across all history. `<bash-input>` is NOT machine: it is the human typing a `!` command |
 
-**Human message:**
+`permissionMode` is no discriminator: it is on most human turns of either content shape, but absent from every slash command.
+
+**Human message (TUI):**
 ```json
 {
   "type": "user",
   "message": {"role": "user", "content": "the actual human text"},
   "permissionMode": "default",
-  "promptId": "..."
+  "promptSource": "typed",
+  "origin": {"kind": "human"}
+}
+```
+
+**Human message (SDK / Paseo):**
+```json
+{
+  "type": "user",
+  "message": {"role": "user", "content": [{"type": "text", "text": "the actual human text"}]},
+  "permissionMode": "default",
+  "promptSource": "sdk"
 }
 ```
 
@@ -390,11 +406,18 @@ Two measured cautions (2026-08-22, the handoff-routing analysis over 6,257 sessi
 jq -r '.type' FILE.jsonl | sort | uniq -c | sort -rn
 ```
 
-**Extract human messages:**
+**Extract human messages** (better: `deglacer --entries --kind human FILE | jq -r .text`, which also renders slash commands as typed):
 ```bash
-jq -r 'select(.type == "user" and .permissionMode and (.isMeta | not))
-  | .message.content' FILE.jsonl
+jq -r 'select(.type == "user" and (.isMeta | not) and (.toolUseResult | not)
+         and (.origin.kind // "") != "task-notification")
+  | .message.content
+  | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join("\n")) end
+  | select(length > 0 and (startswith("<task-notification>") or startswith("<local-command-")
+      or startswith("<bash-stdout>") or startswith("<paseo-system ") or startswith("[Request interrupted")
+      or startswith("[sonner opened") or startswith("Base directory for this skill")
+      or startswith("This session is being continued") | not))' FILE.jsonl
 ```
+The old recipe here selected on `.permissionMode`, which dropped every slash command and printed SDK turns as raw JSON arrays.
 
 **Extract assistant text (handles multi-block):**
 ```bash

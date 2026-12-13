@@ -108,9 +108,12 @@ dragram:dragram
 # these wheels; git+https survives only as a maintainer fallback. Repos listed
 # here but absent from COMPONENTS (jeton) are cloned by assemble.yml,
 # whose clone list greps every `name:repo` line in this file — keep the shape.
-# A wheel_repo may name a subfolder of a component's repo (trousse/deglacer,
-# merged into trousse on 2026-12-12): the clone grep skips it, because the
-# component's own repo is already cloned, and build_wheels reads $SOURCE_DIR/<path>.
+# A wheel_repo may name a subfolder of a component's repo (bon/deglacer: merged
+# into trousse on 2026-12-12, moved with the transcripts skill to bon on
+# 2026-12-13, estate-mojiti): the clone grep skips it, because the component's
+# own repo is already cloned, and build_wheels reads $SOURCE_DIR/<path>. One
+# component may ship several wheels (bon ships bon and deglacer); each lands in
+# the same wheels/ dir, so every consumer must glob by package name.
 # Hatchling wheels are reproducible, so an unchanged source rebuilds to the same
 # bytes and the ratchet stays quiet; a changed source is content drift like any
 # other and rides the suite bump.
@@ -119,7 +122,7 @@ bon:bon
 accomplis:accomplis
 passe:passe
 sonner:sonner
-trousse:trousse/deglacer
+bon:bon/deglacer
 mise-en-space:jeton
 "
 

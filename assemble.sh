@@ -106,8 +106,10 @@ dragram:dragram
 # workshop repos can go private — batterie is the one public strand (Sameer:
 # "a spider web when it should be a rope"). The SessionStart hooks install from
 # these wheels; git+https survives only as a maintainer fallback. Repos listed
-# here but absent from COMPONENTS (jeton) are cloned by assemble.yml,
-# whose clone list greps every `name:repo` line in this file — keep the shape.
+# here but absent from COMPONENTS are cloned by assemble.yml, whose clone list
+# greps every `name:repo` line in this file — keep the shape. (jeton was the one
+# case until 13 Dec 2026, when it moved into mise-en-space as jeton/ and began
+# shipping as source with mise, not as a wheel: mise-en-space-ripubi.)
 # A wheel_repo may name a subfolder of a component's repo (bon/deglacer: merged
 # into trousse on 2026-12-12, moved with the transcripts skill to bon on
 # 2026-12-13, estate-mojiti): the clone grep skips it, because the component's
@@ -123,7 +125,6 @@ accomplis:accomplis
 passe:passe
 sonner:sonner
 bon:bon/deglacer
-mise-en-space:jeton
 "
 
 # Build the wheels mapped to source repo $1 into $2/wheels/ (wiped first, so a renamed or
@@ -153,8 +154,10 @@ build_wheels() {
 
 # If the vendored plugin is a uv project whose [tool.uv.sources] fetches this
 # wheel's package from git, point it at the shipped wheel instead and relock —
-# mise's jeton is the case: `uv run --project` would otherwise clone jeton from
-# GitHub on every host. Targeted line edit, not a TOML rewrite (same reason as
+# otherwise `uv run --project` would clone that package from GitHub on every
+# host. mise's jeton was the case until it moved into mise as a path source
+# (mise-en-space-ripubi); no component needs it today, and the path-source
+# guard near the end checks the shape that replaced it. Targeted line edit, not a TOML rewrite (same reason as
 # stamp_version). No matching source line → nothing to do.
 repoint_uv_source() {
   local dest="$1" whl="$2" changed
@@ -381,6 +384,7 @@ print('yes' if d.get('mcpServers') else 'no')
       --exclude .hypothesis --exclude '*.db' --exclude token.json --exclude .env \
       --exclude .gitignore --exclude .gitattributes \
       --exclude /CHANGELOG.md --exclude /credentials.json \
+      --exclude /jeton/tests --exclude /jeton/CHANGELOG.md \
       "$src/" "$dest/"
     # /credentials.json exclusion (bds-jasuha): the public kit binds no Google
     # Workspace. mise's bundled client is ITV's; since the MIT switch-over the
@@ -1177,6 +1181,37 @@ git_srcs=$(grep -rlE 'git = "https://github\.com/spm1001/|git\+https://github\.c
 if [ -n "$git_srcs" ]; then
   echo "FAIL: shipped uv projects fetch from a private spm1001 git repo — ship the wheel instead:" >&2
   printf '  %s\n' $git_srcs >&2
+  exit 1
+fi
+
+# Every uv path source in a shipped project must resolve INSIDE that project
+# (mise-en-space-ripubi): mise's jeton is `jeton = { path = "jeton" }`, which
+# works only because jeton/ is vendored with mise. A path pointing outside the
+# vendored dir, or at something an exclude ate, would ship a plugin whose
+# `uv run` cannot resolve while this build stays green.
+bad_paths=$(python3 - "$BATTERIE_DIR/plugins" $( [ -n "${FAMILY_OAUTH_CLIENT:-}" ] && echo "$FAMILY_OUT" ) <<'PYEOF'
+import os, sys, tomllib
+from pathlib import Path
+bad = []
+for root in sys.argv[1:]:
+    for pp in Path(root).rglob("pyproject.toml"):
+        if ".venv" in pp.parts:
+            continue
+        srcs = tomllib.loads(pp.read_text()).get("tool", {}).get("uv", {}).get("sources", {})
+        for name, spec in srcs.items():
+            for s in (spec if isinstance(spec, list) else [spec]):
+                if not isinstance(s, dict) or "path" not in s:
+                    continue
+                target = (pp.parent / s["path"]).resolve()
+                inside = str(target).startswith(str(pp.parent.resolve()) + os.sep)
+                if not inside or not target.exists():
+                    bad.append(f"{pp}: {name} -> {s['path']}")
+print("\n".join(bad))
+PYEOF
+) || { echo "FAIL: path-source guard crashed" >&2; exit 1; }
+if [ -n "$bad_paths" ]; then
+  echo "FAIL: shipped uv projects have path sources that do not resolve inside the vendored tree:" >&2
+  printf '  %s\n' "$bad_paths" >&2
   exit 1
 fi
 

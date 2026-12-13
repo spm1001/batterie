@@ -32,6 +32,9 @@ SOURCE_EXTENSIONS = {
     ".go", ".rb", ".java", ".kt", ".swift", ".c", ".h",
     ".cpp", ".hpp", ".zig", ".sh", ".bash", ".zsh",
     ".lua", ".ex", ".exs", ".clj", ".sql", ".toml", ".yaml", ".yml",
+    # Apps Script is JavaScript in all but name (mit-kit-huranu: a .gs-only
+    # product measured as 40 files with all 19 .gs skipped).
+    ".gs", ".vue", ".svelte", ".applescript",
 }
 
 # Extensions that are clearly not source (skip for all checks).
@@ -56,6 +59,7 @@ COMMENT_STARTERS = {
     ".tsx":   (re.compile(r"^\s*/\*\*"), re.compile(r"^\s*//")),
     ".js":    (re.compile(r"^\s*/\*\*"), re.compile(r"^\s*//")),
     ".jsx":   (re.compile(r"^\s*/\*\*"), re.compile(r"^\s*//")),
+    ".gs":    (re.compile(r"^\s*/\*\*"), re.compile(r"^\s*//")),
     ".go":    (re.compile(r"^\s*//"), re.compile(r"^\s*/\*")),
     ".rb":    (re.compile(r"^\s*#"),),
     ".sh":    (re.compile(r"^\s*#"),),

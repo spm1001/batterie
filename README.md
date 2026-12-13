@@ -45,7 +45,7 @@ Then start a new session and run `/batterie:update`. Re-adding a marketplace swi
 | Tool | Station | What it does | Needs |
 |--------|---------|--------------|-------|
 | **bon** | The ticket | GTD-flavoured work tracking — outcomes, actions, tactical steps — and the session lifecycle around it: /open, /close, and reading past sessions with deglacer | — |
-| **trousse** | The knife roll | Code review through three lenses, blank-slate Claudes, driving a real interactive session, skill authoring | — |
+| **trousse** | The knife roll | Cold checks by one essayeur agent (a change, a repo, a claimed-done piece of work, a handoff), skill authoring, blank-slate probes | — |
 | **mise** | Mise en place | Content fetching and prep from Google Workspace and the web (MCP) | Your Workspace's own kit for the Google server and sign-in (for ITV, mit@mit) |
 | **passe** | The pass | Fast browser automation via Chrome DevTools Protocol — fetch pages, screenshots, forms, network capture | A Chrome running with remote debugging |
 | **accomplis** | The commis | Todoist integration with GTD coaching, and the desk skill for a person's mail, diary, tasks and chat | A Todoist account and API token |

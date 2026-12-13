@@ -107,7 +107,7 @@ conversation, not a mandate.
 
 ## For the reviewer
 
-Read [principles.md](principles.md) and [suppression.md](suppression.md), both beside this file; the briefs below take their principles and suppression list from there. Work through the repository once per lens: Cracks, then Dustballs, then Goofs. Keep each brief's anti-focus while you are in it, and write each pass in its own output format. Then write the report below. Review only: do not edit, write or commit anything.
+Read [principles.md](principles.md) and [suppression.md](suppression.md), both beside this file; the briefs below take their principles and suppression list from there. The briefs also lean on the Stage 1 metrics. If your brief carries none, measure first yourself: `uv run --script <skill base>/scripts/metrics.py <repo>`, where the skill base is the folder above this file's `references/` (so `../scripts/metrics.py` from here), and say in your report that you ran it. Work through the repository once per lens: Cracks, then Dustballs, then Goofs. Keep each brief's anti-focus while you are in it, and write each pass in its own output format. Then write the report below. Review only: do not edit, write or commit anything.
 
 ### Lens 1: Cracks
 

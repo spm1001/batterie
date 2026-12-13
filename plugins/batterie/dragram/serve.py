@@ -11,8 +11,13 @@ clears an element's data-comment (point-and-comment: a note for Claude, never re
 The file is the single shared artefact: Sameer drags in the browser, Claude reads the
 coordinate deltas + screenshots the result.
 
-Run:   uv run serve.py            # binds 0.0.0.0:8731 (reachable over Tailscale)
-Open:  http://<host>:8731/example.html?edit
+Run:   uv run serve.py            # answers this machine only (a browser in a container on it too)
+       DRAGRAM_HOST=0.0.0.0 uv run serve.py   # answers anyone who can reach it, e.g. over Tailscale
+Open:  http://localhost:8731/example.html?edit
+
+Every request must name, in its Host header, a host this machine answers to (403 otherwise), and
+writes come only from the editor: a POST must be application/json (415 otherwise). See
+host_allowed, from_this_machine and _write_refusal.
 Render a deliverable (no ?edit so drag.js stays passive):
        chromium --headless --screenshot=out.png --window-size=1720,1080 \\
                 --force-device-scale-factor=2 http://localhost:8731/example.html
@@ -21,7 +26,10 @@ import hashlib
 import io
 import json
 import os
+import functools
+import ipaddress
 import re
+import socket
 import sys
 import tempfile
 import threading
@@ -32,6 +40,14 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("DRAGRAM_PORT", 8731))  # override for tests / a second server
+# Unset: listen on every interface but answer only this machine (from_this_machine). Not a plain
+# 127.0.0.1 bind, because a browser in a container on this machine (a streamed cloud-workstation
+# browser) reaches the host at its network address, never its loopback. Set DRAGRAM_HOST to an
+# IPv4 address (0.0.0.0 for all) to bind there and answer anyone who can reach it, e.g. over Tailscale;
+# a `tailscale serve` front proxying to localhost needs nothing.
+HOST = os.environ.get("DRAGRAM_HOST", "")
+# Extra names a browser may use to reach this server, comma-separated (see host_allowed).
+EXTRA_HOSTS = {h.strip().lower() for h in os.environ.get("DRAGRAM_ALLOWED_HOSTS", "").split(",") if h.strip()}
 
 # Serialise read-modify-write: dragging a keyline fires one concurrent /save per member,
 # and ThreadingHTTPServer runs them in parallel — without this lock the writes race and all
@@ -45,6 +61,60 @@ def version(data: bytes) -> str:
     every save; a mismatch means the file changed under the page (Claude resolving a comment,
     another tab, a hand edit), and the save is refused (409) rather than silently undoing that."""
     return hashlib.sha1(data).hexdigest()[:16]
+
+
+@functools.cache
+def _own_names() -> frozenset:
+    """This machine's hostname and FQDN, looked up once: getfqdn() is a reverse DNS lookup that can
+    stall for seconds on a laptop whose hostname doesn't resolve, longer than drag.js waits for a save."""
+    return frozenset({socket.gethostname().lower(), socket.getfqdn().lower()})
+
+
+def host_allowed(host_header: str) -> bool:
+    """Is this Host header a name this machine answers to? Guards against DNS rebinding: a page on
+    evil.example can re-point its own name at 127.0.0.1, after which the browser counts its requests
+    as same-origin, so it could read the folder and send JSON with no preflight (the content-type
+    rule alone would let it write). Its Host header still says evil.example, which no name below
+    matches.
+    Allowed: an IP literal, localhost, a single-label name (a Tailscale MagicDNS short name, a LAN
+    hostname: neither is a name a remote attacker controls), the reserved private-use suffixes
+    .localhost (RFC 6761), .internal (ICANN, 2024; host.containers.internal, GCE's VM names) and
+    .local (mDNS, answered only on the local link),
+    *.ts.net, this machine's own hostname and FQDN, and DRAGRAM_ALLOWED_HOSTS. An empty Host can't
+    come from a browser."""
+    h = host_header.strip().lower()
+    if not h:
+        return True
+    if h.startswith("["):  # [::1]:8731
+        h = h[1:].split("]", 1)[0]
+    elif h.count(":") == 1:
+        h = h.split(":", 1)[0]
+    h = h.rstrip(".")
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        pass
+    if h == "localhost" or "." not in h or h.endswith((".localhost", ".internal", ".local", ".ts.net")):
+        return True
+    return h in EXTRA_HOSTS or h in _own_names()
+
+
+def from_this_machine(peer: str, local: str) -> bool:
+    """Did this connection start on this machine? Yes if it came over loopback, or if its peer
+    address is the very address it arrived on: a container's userspace network (pasta,
+    slirp4netns) hands its connections to the host from the host's own address (measured
+    13 Dec 2026: peer 10.30.0.4 → local 10.30.0.4), and a remote machine can't complete a TCP
+    handshake while holding our address. "This machine" is not "this user": on a shared box every
+    account passes, and anything that relays remote connections onto loopback (tailscale serve or
+    funnel, ssh -g, a reverse proxy) makes its clients local too."""
+    try:
+        ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or peer == local
 
 
 def write_html(target: Path, text: str) -> bytes:
@@ -279,6 +349,25 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(BASE), **k)
 
+    def parse_request(self):
+        """Every request, before any handler: unless DRAGRAM_HOST says otherwise, answer only this
+        machine (on a laptop on shared wifi, anyone in the room could otherwise read the folder and
+        write the diagrams); and only under a Host name this machine answers to (DNS rebinding)."""
+        if not super().parse_request():
+            return False
+        if not HOST and not from_this_machine(self.client_address[0], self.connection.getsockname()[0]):
+            self._log(f"REFUSED {self.command} {self.path!r} from {self.client_address[0]}: not this machine")
+            self.send_error(403, "refused: serve.py answers this machine only; "
+                                 "start it with DRAGRAM_HOST=0.0.0.0 to open it to the network")
+            return False
+        host = self.headers.get("Host", "")
+        if not host_allowed(host):
+            self._log(f"REFUSED {self.command} {self.path!r}: Host {host!r}  Origin={self.headers.get('Origin')!r}")
+            self.send_error(403, f"refused: Host {host!r} is not a name for this machine "
+                                 "(add it to DRAGRAM_ALLOWED_HOSTS if it is)")
+            return False
+        return True
+
     def end_headers(self):
         # The file on disk is the live artefact — drops, and Claude's edits, rewrite it. Without
         # this Chrome heuristically caches a just-modified file and a reload shows the stale copy.
@@ -324,9 +413,29 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _write_refusal(self):
+        """Why this POST may not write, or None. Any web page the person visits can POST here: a
+        form, or a fetch with a text/plain body, is a "simple request" the browser sends
+        cross-origin with no preflight, and a planted data-comment reads to Claude as the person
+        speaking (measured 13 Dec 2026, dragram-kopake). drag.js sends application/json, which a
+        page on another origin can send only after a preflight (OPTIONS) this server never answers,
+        so the browser blocks it. parse_request's Host check covers the one way round that: DNS
+        rebinding. Origin is not compared with Host: a proxy in front (tailscale serve) may rewrite
+        Host, and under rebinding the two agree anyway."""
+        ctype = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            return 415, f"refused: Content-Type {ctype or '(none)'!r}, send application/json"
+        return None
+
     def do_POST(self):
         if self.path not in ("/save", "/comment"):
             self.send_error(404)
+            return
+        refusal = self._write_refusal()
+        if refusal:
+            # loud on purpose: a Claude watching the log sees the attempt, and who claimed to send it
+            self._log(f"REFUSED {self.path} ({refusal[0]}): {refusal[1]}  Origin={self.headers.get('Origin')!r}")
+            self.send_error(*refusal)
             return
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -417,7 +526,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"DFD co-edit server on http://0.0.0.0:{PORT}  (serving {BASE})", flush=True)
+    who = "this machine only" if not HOST else "anyone who can reach it"
+    print(f"DFD co-edit server on http://{HOST or '0.0.0.0'}:{PORT}, answering {who}  (serving {BASE})", flush=True)
     for f in sorted(BASE.glob("*.html")):  # list the diagrams here with ?edit links
         print(f"  edit:  http://localhost:{PORT}/{f.name}?edit", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((HOST or "0.0.0.0", PORT), Handler).serve_forever()

@@ -1,10 +1,10 @@
 ---
 name: skill-forge
 description: >
-  Orchestrates skill development — required before writing or editing any SKILL.md. Lints
-  structure, scores the description, checks register and tests with a subagent. Triggers
-  on 'create skill', 'new skill', 'edit SKILL.md', 'update skill description', 'check
-  skill quality', 'can I share this'. (user)
+  Orchestrates skill work in two modes: write (required before writing or editing any
+  SKILL.md: lint, description score, register) and probe (a blank-slate Claude for cold
+  critique, eval baselines or a plugin install as a new user). Triggers on 'new skill',
+  'edit SKILL.md', 'can I share this', 'fresh claude', 'test plugin install'. (user)
 allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, Agent, AskUserQuestion]
 ---
 
@@ -14,6 +14,19 @@ Unified skill development toolkit. Supersedes `skill-creator` — combines its c
 
 **Iron Law: Skills must be discovered to be useful.** The description is everything.
 
+## Modes
+
+One skill per job, with modes. Pick by what you are doing:
+
+| Mode | You are… | Read |
+|------|----------|------|
+| **write** | Writing, editing, linting or sharing a SKILL.md | The rest of this file |
+| **probe** | Asking what a Claude with none of your context does: cold critique of a draft, a naive first read of a skill, an eval's "without" arm, a plugin install as a new user sees it | `references/probe.md` — one blank-slate Claude via `scripts/ardoise.sh` (this skill was called `fresh` until Dec 2026) |
+
+**Measuring whether a skill helps is a separate job** — many real tasks, run with and without, scored by blind judges. A probe is one run with no judge, so it cannot carry a "this skill helps" claim. Use a measuring skill if one is installed (on Sameer's estate, `sameer:banc`); otherwise Anthropic's `claude plugin eval` does with-and-without runs and trigger grids.
+
+Write mode is the default and the common case (nearly every load is the gate before a SKILL.md edit), which is why its body stays here rather than behind a second read.
+
 ## When to Use
 
 - Before writing or editing any SKILL.md file
@@ -21,6 +34,7 @@ Unified skill development toolkit. Supersedes `skill-creator` — combines its c
 - When improving an existing skill's discovery rate
 - When validating skill quality before deployment
 - When scanning a skill/repo before sharing publicly
+- When you need a blank-slate Claude's view of anything (probe mode)
 
 ## Boundaries
 
@@ -187,6 +201,8 @@ scripts/score_description.py <skill-path>
 # Subagent test (discovery + workflow)
 scripts/test_skill.py <skill-path>
 ```
+
+`test_skill.py` writes scenarios for a Task-tool subagent, and a subagent inherits your session's context, so it shows routing and workflow, not what a naive reader makes of the skill. For a cold first read, use probe mode (`references/probe.md`).
 
 All checks should pass before Step 6.
 
@@ -400,6 +416,10 @@ See `references/sharing-scan.md` for triage guidelines.
 - `scan.py` — PII/secrets scanner for sharing
 - `render_graphs.py` — DOT workflow diagrams to SVG
 
+**Probe engine:** `scripts/ardoise.sh` at the trousse root (not under this skill), resolved as `references/probe.md` shows.
+
+**Pairs with:** a tmux driver (`sameer:claude-tmux` where installed) to run an interactive probe unattended, dialogs included; a measuring skill (`sameer:banc` where installed) for with-and-without claims.
+
 ## References
 
 - `references/cso-guide.md` — Claude Search Optimization principles
@@ -411,3 +431,5 @@ See `references/sharing-scan.md` for triage guidelines.
 - `references/dot-graphs.md` — DOT graph syntax for workflow diagrams
 - `references/cowork-environment.md` — Desktop Cowork environment, for skills that must run there
 - `references/cowork-cloud.md` — cloud (remote) Cowork environment — different surface again: no hooks, no plugin CLIs
+- `references/probe.md` — probe mode: a blank-slate Claude, its leaks, and how to check a run was bare
+- `references/apple-containers.md` — when context isolation isn't enough: macOS microVMs for security isolation

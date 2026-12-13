@@ -9,5 +9,5 @@ Auto-loaded via `~/.claude/rules/trousse.md`.
 
 ## Isolated Claude
 
-- **Context isolation:** the `fresh` skill (engine: `scripts/ardoise.sh` in trousse). Interactive (default) or print (`-p`). No containers needed.
-- **Security/VM isolation:** Apple Container CLI. See the `fresh` skill's `references/apple-containers.md`.
+- **Context isolation:** skill-forge's probe mode (`references/probe.md`; engine `scripts/ardoise.sh` in trousse, and the `fresh` skill until Dec 2026). Interactive (default) or print (`-p`). No containers needed.
+- **Security/VM isolation:** Apple Container CLI. See skill-forge's `references/apple-containers.md`.

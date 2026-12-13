@@ -6,7 +6,7 @@ It does NOT own session lifecycle hooks or scripts. Those belong to [bon](https:
 
 ## Skill homes — what belongs in trousse
 
-Public trousse is a **tight, general-purpose knife-roll**: skills a stranger on the internet would genuinely seek out. Public status is *earned*, not the default — most skills belong elsewhere. Today it holds four: `skill-forge`, `deep-review`, `fresh`, `transcripts`.
+Public trousse is a **tight, general-purpose knife-roll**: skills a stranger on the internet would genuinely seek out. Public status is *earned*, not the default — most skills belong elsewhere. Today it holds three: `skill-forge`, `deep-review`, `transcripts`.
 
 **The home test now lives in skill-forge** ("Where a Skill Lives — and Adding to One You Don't Own", moved there 24 Oct 2026), because every Claude writing a skill loads skill-forge first and almost none reads this file. On this estate the three homes are the public kit (`batterie@batterie`, sourced here and in the sibling repos), the team kit ([`ITV/mit-kit`](https://github.com/ITV/mit-kit), plugin `mit`), and Sameer's personal kit ([`spm1001/sameer-kit`](https://github.com/spm1001/sameer-kit), plugin `sameer`). A personal skill that adds to a team or public one is a **layer**: same name, a description starting "Layer on `<kit>:<name>`", and the base loads any declared layer (first instance: `mit:inbox-clean` with `sameer:inbox-clean`, 24 Oct 2026; rule in mit-kit's CLAUDE.md, naming section).
 
@@ -56,15 +56,15 @@ The plugin system discovers skills from `skills/*/SKILL.md` — no hooks, no set
 - `user-invocable: false` for skills loaded programmatically (companion skills)
 - Reference files live in `references/` subdirectory, linked from main SKILL.md
 
-### Current Skills (4)
+### Current Skills (3)
 
-deep-review, fresh, skill-forge, transcripts
+deep-review, skill-forge, transcripts
 
-The 27 Sep 2026 rename (5eab669) made titans `deep-review`, ardoise `fresh` and deglacer `transcripts`, retired the `review` alias, and moved hublot to sameer-kit as `claude-tmux`. `scripts/ardoise.sh` stays here as the engine `fresh` drives. No commands. See "Skill homes" above for where everything else went.
+The 27 Sep 2026 rename (5eab669) made titans `deep-review`, ardoise `fresh` and deglacer `transcripts`, retired the `review` alias, and moved hublot to sameer-kit as `claude-tmux`. On 13 Dec 2026 `fresh` folded into skill-forge as its probe mode (`skills/skill-forge/references/probe.md`; estate-gofuko, trousse-haletu); `scripts/ardoise.sh` stays here as the engine probe mode drives. Measuring whether a skill helps is a separate personal skill, `sameer:banc`. No commands. See "Skill homes" above for where everything else went.
 
 ### Deep Review
 
-`/deep-review` dispatches three parallel Opus reviewers:
+`/deep-review` dispatches **one** fresh Opus reviewer that holds all three lens briefs (folded from three parallel agents in Nov 2026, 327b815: same catches, a third fewer false findings, under a third of the cost):
 
 | Lens | What it checks |
 |-------|------|
@@ -72,7 +72,7 @@ The 27 Sep 2026 rename (5eab669) made titans `deep-review`, ardoise `fresh` and 
 | **Metis** | Craft — clarity, idiom, structure, fragility, debt |
 | **Prometheus** | Foresight — vision, extensibility |
 
-Each runs as an `Explore` subagent with `model: "opus"` (skills/deep-review/SKILL.md). Worth it for substantial work; overkill for quick fixes.
+The reviewer runs as a `general-purpose` subagent with `model: "opus"`, so it reads whole files and reads the change cold (skills/deep-review/SKILL.md). Worth it for substantial work; overkill for quick fixes.
 
 ## Extending trousse
 
@@ -107,7 +107,7 @@ Tests check:
 
 ### Semantic (deep-review)
 
-For "does this skill actually make sense?" — use `/deep-review`. Three Opus reviewers catch issues the linter can't see (stale references, semantic contradictions, missing error handling).
+For "does this skill actually make sense?" — use `/deep-review`. Its reviewer's three lenses catch issues the linter can't see (stale references, semantic contradictions, missing error handling).
 
 ## Architecture References
 

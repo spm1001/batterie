@@ -9,12 +9,12 @@
 #
 # Usage:
 #   ardoise.sh                                    # Interactive, CWD=/tmp
-#   ardoise.sh /path/to/dir                       # Interactive, specific dir
+#   ardoise.sh /tmp/world                         # Interactive, specific dir (outside HOME)
 #   ardoise.sh -p "prompt"                        # Print mode, one-shot (CWD=/tmp)
-#   ardoise.sh -p --cwd ~/repo "prompt"           # Print mode in a chosen dir
+#   ardoise.sh -p --cwd /tmp/world "prompt"       # Print mode in a chosen dir
 #   ardoise.sh -p --max-turns 5 -- "prompt"       # Print mode with flags
 #   echo "prompt" | ardoise.sh -p --stdin         # Print mode, stdin
-#   ardoise.sh --home ~/sbx /path/to/dir          # Persistent HOME (multi-step)
+#   ardoise.sh --home /tmp/sbx /tmp/world         # Persistent HOME (multi-step)
 #   ardoise.sh --keep -p "prompt"                 # Temp HOME, printed, not deleted
 #   ardoise.sh --tools Bash,Read --strict-mcp-config  # Interactive, claude flags pass through
 #
@@ -24,7 +24,9 @@
 # --keep     : temp HOME as usual, but skip the cleanup trap and print its path.
 # --cwd DIR  : run the subject with CWD=DIR (both modes; sets START_DIR, so the
 #              seeder pre-trusts it). Equivalent to the bare-dir positional, which
-#              print mode now honours too. Default stays /tmp.
+#              print mode now honours too. Default stays /tmp. A DIR under your
+#              real HOME is refused (the ancestor walk would load ~/.claude);
+#              --allow-home-cwd overrides.
 #
 # Punching named holes in the isolation wall (the Vertex passthrough pattern,
 # generalised — for eval harnesses that must hand the inner Claude a fixture):
@@ -51,6 +53,7 @@ USE_STDIN=false
 START_DIR=""
 SANDBOX_HOME_ARG=""
 KEEP=false
+ALLOW_HOME_CWD=false
 EXTRA_ENV=()
 PATH_PREPENDS=()
 
@@ -97,6 +100,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --keep)
             KEEP=true
+            shift
+            ;;
+        --allow-home-cwd)
+            ALLOW_HOME_CWD=true
             shift
             ;;
         --cwd)
@@ -171,6 +178,28 @@ while [[ $# -gt 0 ]]; do
 done
 
 START_DIR="${START_DIR:-/tmp}"
+
+# Refuse a working directory under the caller's real HOME. Claude Code walks UP
+# from the cwd for project config (<ancestor>/.claude/settings.json, skills/,
+# rules/, CLAUDE.md), and the real ~/.claude is an ancestor of every directory
+# under HOME; replacing HOME cannot move the cwd's ancestors. Measured
+# 2026-12-13 (CC 2.1.346): --cwd ~/scratch/x listed the user's own skills in
+# the init event (54 slash commands against 47 from /tmp); 2026-09-22 the same
+# walk fired a SessionStart hook (trousse-jomivu). The run looks blank and
+# isn't, so refuse rather than warn. --allow-home-cwd is the deliberate escape.
+if [[ "$ALLOW_HOME_CWD" == false ]]; then
+    _real_home=$(cd "$HOME" 2>/dev/null && pwd -P) || _real_home="$HOME"
+    _real_start=$(cd "$START_DIR" 2>/dev/null && pwd -P) || _real_start="$START_DIR"
+    if [[ "$_real_start/" == "$_real_home/"* ]]; then
+        echo "ardoise: refusing to run in $START_DIR: it is under your real HOME ($_real_home)," >&2
+        echo "  so Claude Code's walk up from the cwd would load your own ~/.claude (skills, rules, hooks)" >&2
+        echo "  and any repo CLAUDE.md on the way. Copy what the subject needs to see outside HOME, e.g." >&2
+        _hint_root=/tmp; [[ "/tmp/" == "$_real_home/"* ]] && _hint_root=/var/tmp
+        echo "    cp -r \"$START_DIR\" $_hint_root/ardoise-world && ardoise.sh ... --cwd $_hint_root/ardoise-world" >&2
+        echo "  or pass --allow-home-cwd if you want that context loaded." >&2
+        exit 2
+    fi
+fi
 
 # Warn: in print mode nobody answers a permission prompt, so tools that --tools
 # makes visible but nothing permits are refused, and the run still exits 0. On
@@ -316,6 +345,32 @@ PYEOF
         ln -s "$SANDBOX_HOME/.claude/claude.json" "$SANDBOX_HOME/.claude.json"
     fi
 fi
+
+# Stop claude.ai's plugin and skill sync filling the sandbox. CC syncs the
+# plugins and skills enabled on claude.ai into any HOME signed in with the
+# account, about every 10 minutes, so a sandbox was blank only until the first
+# sync landed: seen 2026-09-26, ~3 min in, +6.4k tokens of listings per request
+# (trousse-badevi). Only `false` is honoured. MERGED into any settings.json
+# already there, because `claude plugin install` writes enabledPlugins into it
+# and plugin testing is what --home sandboxes are for; a key already set is
+# left alone, so a deliberate `true` survives.
+mkdir -p "$SANDBOX_HOME/.claude"
+python3 - "$SANDBOX_HOME/.claude/settings.json" << 'PYEOF'
+import json, os, sys
+path = sys.argv[1]
+cfg = {}
+if os.path.exists(path):
+    with open(path) as f:
+        cfg = json.load(f)
+changed = False
+for key in ("syncClaudeAiPlugins", "syncClaudeAiSkills"):
+    if key not in cfg:
+        cfg[key] = False
+        changed = True
+if changed:
+    with open(path, "w") as f:
+        json.dump(cfg, f, indent=2)
+PYEOF
 
 # ── Construct minimal PATH ───────────────────────────────────────────
 

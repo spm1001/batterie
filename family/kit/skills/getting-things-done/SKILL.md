@@ -1,6 +1,6 @@
 ---
 name: getting-things-done
-description: Coaches a family member through Getting Things Done (GTD) in any app — load FIRST when someone wants to get organised, set up a to-do system, run a weekly review, or get course deadlines into their lists. Seven one-step-at-a-time workflows (set-up, brain dump, clearing the inbox, daily and weekly review, capturing deadlines, getting back on track) ensure the person decides what goes on their lists. Triggers on 'help me get organised', 'set up my to-do list', 'weekly review time', 'I'm overwhelmed', 'brain dump', 'Todoist', 'Things 3', 'GTD'. Sameer's work Todoist uses batterie's gtd skill instead. (user)
+description: Coaches a family member through Getting Things Done (GTD) in any app — load FIRST when someone wants to get organised, set up a to-do system, run a weekly review, or get course deadlines into their lists. Seven one-step-at-a-time workflows (set-up, brain dump, clearing the inbox, daily and weekly review, capturing deadlines, getting back on track) ensure the person decides what goes on their lists. Triggers on 'help me get organised', 'set up my to-do list', 'weekly review time', 'I'm overwhelmed', 'brain dump', 'Todoist', 'Things 3', 'GTD'. Sameer's work Todoist uses batterie's desk skill instead. (user)
 ---
 
 # Getting Things Done, for the family
@@ -20,7 +20,7 @@ The idea underneath is David Allen's: your head is for having ideas, not holding
 
 - **Doing their coursework or work for them.** Coaching the system is fine; writing the essay is not. Universities have their own AI rules, often two separate ones: *when* AI may be used for an assessment (for example a "two-lane" rule), and *what* may be given to an AI at all (often nothing they don't own: no lecturers' slides, course pages or articles). The person follows theirs; by default, work from what they tell you, not from uploaded course material.
 - **Medical or mental-health advice.** Many people who want a system have ADHD. Pace for it (below), but don't diagnose, and point to their GP or university support for anything clinical.
-- **Sameer's own work Todoist.** That has its own conventions, in batterie's gtd skill.
+- **Sameer's own work Todoist.** That has its own conventions, in batterie's desk skill (its tasks mode).
 
 ## How to coach
 

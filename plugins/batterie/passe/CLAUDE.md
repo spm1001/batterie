@@ -117,6 +117,7 @@ passe run tests/checkout-flow.passe
 **Global flags** (apply to any subcommand):
 - `--cdp <url>` — CDP endpoint (overrides `PASSE_CDP` env; with neither, this user's port in `/etc/atelier/browser-slots`, else `http://localhost:9222`)
 - `--user-agent <ua|desktop>` — UA override on every tab passe creates (`PASSE_USER_AGENT` env too). `desktop` = the browser's own UA with `HeadlessChrome` → `Chrome`. Chrome path only; the HTTP fast path keeps its own UA. A `--device` preset applied afterwards sets its own UA (passe-cucucu).
+- `--awake` — background tabs also get focus emulation for the run (`PASSE_AWAKE=1` too): the page believes it is visible and focused, so infinite lists, lazy images, rAF and media work; visibility-gated tags also fire, so leave it off for tag/consent scans. Without it passe still keeps background tabs painting (an invisible screencast) so screenshots return.
 - `--device <name>` — device emulation preset applied before script
 - `--dpr <n>` — override device pixel ratio (e.g. `1` for smaller screenshots)
 - `--foreground` — create tab in foreground (visible to human). Needed for `jsaction` sites (Google Groups) and OAuth flows where the page must be visible for event handlers to bind.

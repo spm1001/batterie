@@ -52,7 +52,7 @@ src/accomplis/
 └── _invlog.py      # Vendored estate invocation-log shim — every run of either
                     # console script appends one caller-stamped JSONL line to
                     # ~/.local/share/accomplis[-flatten]/invocations.jsonl.
-                    # Canonical copy + conformance test: spm1001/harness-ergonomics.
+                    # Canonical copy + conformance test: spm1001/harness-internals/harness-cartography/harness-ergonomics.
                     # Never edit here; re-vendor from canonical. auth --token is
                     # REDACTED before logging — keep it that way (harness-ergonomics-tebapi).
 ```

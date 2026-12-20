@@ -32,7 +32,7 @@ SONNER_DISABLED=1 sonner …            # every verb off: one stderr line, exit 
 | Module | Role |
 |--------|------|
 | `cli` | The whole tool: discovery (sockets + registries), wire-format delivery, tmux spawn, argparse `main()` |
-| `_invlog` | Vendored estate invocation-log shim — every run appends one caller-stamped JSONL line to `~/.local/share/sonner/invocations.jsonl` (message bodies included, argv-raw by schema design). main() returns ints, so its codes bridge into the shim via the `_ReturnCode` SystemExit subclass — don't unwind that, or returned failures log as ok. Never edit here; re-vendor from canonical (spm1001/harness-ergonomics) |
+| `_invlog` | Vendored estate invocation-log shim — every run appends one caller-stamped JSONL line to `~/.local/share/sonner/invocations.jsonl` (message bodies included, argv-raw by schema design). main() returns ints, so its codes bridge into the shim via the `_ReturnCode` SystemExit subclass — don't unwind that, or returned failures log as ok. Never edit here; re-vendor from canonical (spm1001/harness-internals/harness-cartography/harness-ergonomics) |
 
 Beside the code: `tests/test_framing.py` ports Claude Code's framing parser and renderer (the second canary, below), `docs/dev-rigs/holomi_replay.py` replays concurrent rings against a fake `claude` in a sandbox, and `.github/workflows/ci.yml` runs the suite on Linux and macOS × Python 3.11/3.14 (since 2026-09-30).
 

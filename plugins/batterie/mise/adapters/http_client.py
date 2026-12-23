@@ -360,6 +360,7 @@ class MiseHttpClient:
         async with self._client.stream(
             "GET", url, headers=req_headers, params=params,
         ) as response:
+            if response.is_error: await response.aread()  # noqa: E701
             response.raise_for_status()
             yield response
 
@@ -666,7 +667,6 @@ class MiseSyncClient:
         chunk_size: int = 65536,
     ) -> None:
         """Stream a download directly to a file object.
-
         Args:
             url: URL to download
             file_obj: File-like object to write to (must be opened in binary mode)
@@ -677,6 +677,7 @@ class MiseSyncClient:
         with self._client.stream(
             "GET", url, headers=req_headers, params=params,
         ) as response:
+            if response.is_error: response.read()  # noqa: E701 — else Google's reason is lost
             response.raise_for_status()
             for chunk in response.iter_bytes(chunk_size=chunk_size):
                 file_obj.write(chunk)

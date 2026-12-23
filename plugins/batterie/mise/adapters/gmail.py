@@ -32,6 +32,7 @@ from retry import with_retry
 from adapters.http_client import get_sync_client
 from cues_util import current_user_email
 from adapters.gmail_draft_attachments import with_attachments
+from adapters.gmail_search_rows import read_threads
 from extractors.gmail import parse_message_payload, parse_attachments_from_payload, parse_forwarded_messages
 from extractors.automated_sender import automated_reason
 from html_convert import select_body_text
@@ -402,18 +403,16 @@ def search_threads(
         "parts(filename,mimeType,body(attachmentId,size)))))"
     )
 
-    results: list[GmailSearchResult] = []
-    for thread in threads:
-        thread_id = thread["id"]
-        try:
-            response = client.get_json(
-                f"{_GMAIL_API}/threads/{thread_id}",
-                params={"format": "full", "fields": search_fields},
-            )
-        except Exception:
-            # Skip failed threads, don't fail entire search
-            continue
+    reads = read_threads(
+        lambda thread_id: client.get_json(
+            f"{_GMAIL_API}/threads/{thread_id}",
+            params={"format": "full", "fields": search_fields},
+        ),
+        [t["id"] for t in threads],
+    )
 
+    results: list[GmailSearchResult] = []
+    for response in reads.responses:
         messages = response.get("messages", [])
         if not messages:
             continue
@@ -476,7 +475,7 @@ def search_threads(
             has_invite=has_invite,
         ))
 
-    return GmailSearchResults(results=results, truncated=truncated)
+    return GmailSearchResults(results, truncated, reads.unread, reads.reason)
 
 
 # =============================================================================

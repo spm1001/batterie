@@ -5,8 +5,11 @@ Used by adapters to handle transient API failures.
 """
 
 import asyncio
+import contextlib
 import random
 import time
+from collections.abc import Iterator
+from contextvars import ContextVar
 from functools import wraps
 from typing import TypeVar, Callable, Any, ParamSpec, Awaitable, cast
 
@@ -68,6 +71,80 @@ def _get_http_status(exception: Exception) -> int | None:
     return None
 
 
+# Google refuses an over-quota Gmail (and sometimes Drive) call with a 403, not
+# a 429. A daily limit is deliberately absent: no wait we could offer fixes it.
+_QUOTA_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+# The live 2026 shape often carries no reason, only this message.
+_QUOTA_MESSAGE = "Quota exceeded for quota metric"
+# Google's window is a minute, so the ordinary 1s-then-2s cannot outlast it.
+_QUOTA_DELAY_MS = 8000
+
+
+def is_quota_refusal(exception: Exception) -> bool:
+    """A 403 that means 'too fast', not 'not allowed' (mise-en-space-jemaki)."""
+    if _get_http_status(exception) != 403:
+        return False
+    try:
+        error = exception.response.json()["error"]  # type: ignore[attr-defined]
+        reasons = {e.get("reason") for e in error.get("errors") or []}
+        message = error.get("message") or ""
+    except (ValueError, KeyError, TypeError, AttributeError, httpx.StreamError):
+        # Not Google's error shape, or a streamed body nobody read: nothing
+        # here says it is a quota.
+        return False
+    if not isinstance(message, str) or "per day" in message:
+        return False
+    return bool(reasons & _QUOTA_REASONS) or message.startswith(_QUOTA_MESSAGE)
+
+
+def google_status(exception: httpx.HTTPStatusError) -> int:
+    """The status an adapter should act on: a quota 403 answers 429.
+
+    For adapters that build their own MiseError from the status, so "too fast"
+    never gets their "no permission" wording. It labels only; an adapter under
+    with_retry that wants the wait too calls status_or_wait instead.
+    """
+    return 429 if is_quota_refusal(exception) else exception.response.status_code
+
+
+def status_or_wait(exception: httpx.HTTPStatusError) -> int:
+    """The status, except that a quota refusal is re-raised for with_retry to
+    wait out: it never retries an error an adapter has already converted."""
+    if is_quota_refusal(exception):
+        raise exception
+    return exception.response.status_code
+
+
+# How much longer calls in this context may wait on a quota, in seconds. None:
+# no cap beyond each call's own attempts.
+_patience: ContextVar[list[float] | None] = ContextVar("quota_patience", default=None)
+
+
+@contextlib.contextmanager
+def quota_patience(seconds: float) -> Iterator[None]:
+    """Cap the total quota waiting done inside the block.
+
+    Each call's waits are reasonable alone and add up in a loop: ten
+    attachments under quota once slept 227 s (cold review, 23 Dec 2026).
+    """
+    token = _patience.set([seconds])
+    try:
+        yield
+    finally:
+        _patience.reset(token)
+
+
+def spend_patience(seconds: float) -> bool:
+    """Take a wait out of the block's allowance; False when there isn't enough."""
+    left = _patience.get()
+    if left is None:
+        return True
+    if left[0] < seconds:
+        return False
+    left[0] -= seconds
+    return True
+
+
 _BODY_TRUNCATE_AT = 500
 
 
@@ -125,11 +202,13 @@ def is_network_fault(exception: BaseException) -> bool:
 def _should_retry(exception: Exception, idempotent: bool = True) -> bool:
     """Determine if an exception is retryable.
 
-    A non-idempotent write retries only a 429: Google refused, so nothing
-    landed. A 5xx or a dropped connection can arrive after Google committed
+    A non-idempotent write retries only a 429 or a quota 403: Google refused,
+    so nothing landed. A 5xx or a dropped connection can arrive after Google committed
     the write, and a retry would book a second event or append text twice
     (mise-rujopa).
     """
+    if is_quota_refusal(exception):
+        return True
     status = _get_http_status(exception)
     if not idempotent:
         return status == 429
@@ -145,7 +224,7 @@ def _should_retry(exception: Exception, idempotent: bool = True) -> bool:
     return False
 
 
-def _convert_to_mise_error(exception: Exception) -> MiseError:
+def to_mise_error(exception: Exception) -> MiseError:
     """Convert an exception to a MiseError if not already one."""
     if isinstance(exception, MiseError):
         return exception
@@ -166,6 +245,13 @@ def _convert_to_mise_error(exception: Exception) -> MiseError:
             # Invalidate cached client so next call gets fresh credentials
             clear_sync_client()
             return MiseError(ErrorKind.AUTH_EXPIRED, message)
+        elif is_quota_refusal(exception):
+            return MiseError(
+                ErrorKind.RATE_LIMITED,
+                "Google's per-minute limit was reached. This is not a permissions "
+                f"problem: wait about a minute and try again. {message}",
+                retryable=True,
+            )
         elif status == 403:
             return MiseError(ErrorKind.PERMISSION_DENIED, message)
         elif status == 404:
@@ -182,6 +268,9 @@ def _convert_to_mise_error(exception: Exception) -> MiseError:
         return MiseError(ErrorKind.NETWORK_ERROR, str(exception), retryable=True)
 
     return MiseError(ErrorKind.UNKNOWN, str(exception))
+
+
+_convert_to_mise_error = to_mise_error  # the name its tests and docs use
 
 
 def _may_have_landed(exception: BaseException) -> bool:
@@ -226,7 +315,7 @@ def as_may_have_landed(error: MiseError) -> MiseError:
 def _final_error(exception: Exception, idempotent: bool) -> MiseError:
     """The MiseError raised when retries end; a non-idempotent write that may
     have landed says so (as_may_have_landed)."""
-    error = _convert_to_mise_error(exception)
+    error = to_mise_error(exception)
     if idempotent or not _may_have_landed(exception):
         return error
     return as_may_have_landed(error)
@@ -248,6 +337,10 @@ def _calculate_wait_with_jitter(
     jitter_range = base_wait * jitter_factor
     jitter = random.uniform(-jitter_range, jitter_range)
     return max(0, int(base_wait + jitter))
+
+
+def _delay_for(exception: Exception, delay_ms: int) -> int:
+    return max(delay_ms, _QUOTA_DELAY_MS) if is_quota_refusal(exception) else delay_ms
 
 
 def with_retry(
@@ -308,8 +401,12 @@ def with_retry(
 
                     # Calculate wait time with exponential backoff + jitter
                     wait_ms = _calculate_wait_with_jitter(
-                        delay_ms, attempt, backoff_multiplier, jitter_factor
+                        _delay_for(e, delay_ms), attempt, backoff_multiplier, jitter_factor
                     )
+                    if is_quota_refusal(e) and not spend_patience(wait_ms / 1000):
+                        if convert_errors:
+                            raise _final_error(e, idempotent) from e
+                        raise
                     log_retry(attempt + 1, max_attempts, wait_ms, str(e))
                     await asyncio.sleep(wait_ms / 1000)
 
@@ -338,8 +435,12 @@ def with_retry(
                         raise
 
                     wait_ms = _calculate_wait_with_jitter(
-                        delay_ms, attempt, backoff_multiplier, jitter_factor
+                        _delay_for(e, delay_ms), attempt, backoff_multiplier, jitter_factor
                     )
+                    if is_quota_refusal(e) and not spend_patience(wait_ms / 1000):
+                        if convert_errors:
+                            raise _final_error(e, idempotent) from e
+                        raise
                     log_retry(attempt + 1, max_attempts, wait_ms, str(e))
                     time.sleep(wait_ms / 1000)
 

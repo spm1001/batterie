@@ -31,7 +31,7 @@ from models import (
     CommentData,
     CommentReply,
 )
-from retry import with_retry
+from retry import status_or_wait, with_retry
 from adapters.http_client import get_sync_client
 
 
@@ -924,7 +924,7 @@ def fetch_file_comments(
                 break
 
     except httpx.HTTPStatusError as e:
-        status = e.response.status_code
+        status = status_or_wait(e)
         # 404 from Comments API means file type doesn't support comments
         # (even though file exists — we already got metadata)
         if status == 404:
@@ -1055,7 +1055,7 @@ def create_comment(file_id: str, content: str) -> CommentData:
             params={"fields": _SINGLE_COMMENT_FIELDS},
         )
     except httpx.HTTPStatusError as e:
-        status = e.response.status_code
+        status = status_or_wait(e)
         if status == 404:
             raise MiseError(
                 ErrorKind.NOT_FOUND,
@@ -1143,7 +1143,7 @@ def reply_to_comment(
             params={"fields": _REPLY_FIELDS},
         )
     except httpx.HTTPStatusError as e:
-        status = e.response.status_code
+        status = status_or_wait(e)
         if status == 404:
             raise MiseError(
                 ErrorKind.NOT_FOUND,

@@ -34,7 +34,7 @@ import httpx
 
 from adapters.http_client import get_sync_client
 from models import ErrorKind, MiseError
-from retry import as_may_have_landed
+from retry import google_status, as_may_have_landed
 
 _DOCS_API = "https://docs.googleapis.com/v1/documents"
 _SLIDES_API = "https://slides.googleapis.com/v1/presentations"
@@ -66,11 +66,11 @@ def _wrap(e: httpx.HTTPStatusError, what: str) -> MiseError:
         403: ErrorKind.PERMISSION_DENIED,
         404: ErrorKind.NOT_FOUND,
         429: ErrorKind.RATE_LIMITED,
-    }.get(status, ErrorKind.NETWORK_ERROR)
+    }.get(google_status(e), ErrorKind.NETWORK_ERROR)
     return MiseError(
         kind, f"{what}: HTTP {status}{' — ' + detail if detail else ''}",
         details={"http_status": status, "google_message": detail},
-        retryable=status in (429, 500, 502, 503),
+        retryable=google_status(e) in (429, 500, 502, 503),
     )
 
 

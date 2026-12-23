@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -110,7 +111,12 @@ async def health_check(request: Request) -> JSONResponse:
 # TOOLS — Verb Model (thin wrappers)
 # ============================================================================
 
-@mcp.tool()
+# Claude Code queues an unmarked tool's calls one behind another (mise-en-space-harama).
+# Read-only means Workspace is unchanged; both do write their deposits to .mise/.
+_READS_WORKSPACE = ToolAnnotations(read_only_hint=True)
+
+
+@mcp.tool(annotations=_READS_WORKSPACE)
 def search(
     query: str = "",
     sources: list[str] | None = None,
@@ -217,7 +223,7 @@ def _log_search_result(call_params: dict[str, Any], result: dict[str, Any]) -> N
         })
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READS_WORKSPACE)
 def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs: list[str] | None = None, recursive: bool = False, suggestions: str = "accepted", raw: bool = False, thumbnails: bool = True, crops: bool = True) -> dict[str, Any]:
     """
     Fetch content to .mise/ — auto-detects type (Drive file, Gmail thread, folder, Chat space/thread).

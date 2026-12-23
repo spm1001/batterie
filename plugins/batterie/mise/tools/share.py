@@ -198,18 +198,27 @@ def share_preview_message(file_name: str, emails: list[str], role: str) -> str:
     return dialog_lines(lines)
 
 
-@with_retry(max_attempts=3, delay_ms=1000, idempotent=False)
-def _share_file(
-    file_id: str, emails: list[str], role: str, confirm: bool,
-) -> DoResult | dict[str, Any]:
-    """Preview or execute share via permissions create."""
+@with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
+def _share_target(file_id: str) -> tuple[Any, dict[str, Any]]:
+    """The client and the file's metadata; a missing login surfaces here as an auth error."""
     client = get_sync_client()
-
-    # Always fetch file metadata — needed for both preview and execute
-    file_meta = client.get_json(
+    meta: dict[str, Any] = client.get_json(
         f"{_DRIVE_API}/{file_id}",
         params={"fields": "id,name,webViewLink", "supportsAllDrives": "true"},
     )
+    return client, meta
+
+
+def _share_file(
+    file_id: str, emails: list[str], role: str, confirm: bool,
+) -> DoResult | dict[str, Any]:
+    """Preview or execute share via permissions create.
+
+    Each recipient is retried alone. Retrying the whole list repeats the ones
+    who landed, and a non-Google address gets Google's email every time.
+    """
+    # Always fetch file metadata — needed for both preview and execute
+    client, file_meta = _share_target(file_id)
 
     file_name = file_meta.get("name", file_id)
 
@@ -231,10 +240,15 @@ def _share_file(
             }),
         }
 
-    shared_with = []
-    notified = []
+    shared_with: list[str] = []
+    notified: list[str] = []
     for email in emails:
-        _create_permission(client, file_id, email, role, notified)
+        try:
+            _create_permission(client, file_id, email, role, notified)
+        except MiseError as e:
+            if len(emails) == 1:
+                raise
+            raise _stopped_part_way(e, email, emails, shared_with, notified) from e
         shared_with.append(email)
 
     cues: dict[str, Any] = {
@@ -258,6 +272,28 @@ def _share_file(
     )
 
 
+def _stopped_part_way(
+    error: MiseError, email: str, emails: list[str], shared: list[str], notified: list[str],
+) -> MiseError:
+    """Sort the recipients into done, unsure and untried, so a repeat emails nobody twice."""
+    unsure = bool(error.details.get("may_have_landed"))
+    untried = emails[len(shared) + 1:]
+    parts = [f"Sharing stopped at {email}: {error.message}"]
+    if shared:
+        parts.append(f"Already shared with {', '.join(shared)}.")
+    if notified:
+        parts.append(f"Google emailed {', '.join(notified)}.")
+    if unsure:
+        parts.append(f"{email} may already have access: check the sharing panel before repeating them.")
+    if untried:
+        parts.append(f"Not tried yet: {', '.join(untried)}.")
+    return MiseError(
+        error.kind, " | ".join(parts), retryable=False,
+        details={**error.details, "shared_with": shared, "not_tried": untried},
+    )
+
+
+@with_retry(max_attempts=3, delay_ms=1000, idempotent=False)
 def _create_permission(
     client: Any, file_id: str, email: str, role: str, notified: list[str],
 ) -> None:

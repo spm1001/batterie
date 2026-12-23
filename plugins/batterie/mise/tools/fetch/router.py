@@ -5,6 +5,7 @@ Fetch routing — ID detection and do_fetch entry point.
 from pathlib import Path
 
 from adapters.gmail import search_threads
+from retry import quota_patience
 from workspace.manager import deposit_lock as _deposit_lock
 from adapters.gmail_browser import resolve_gmail_url_via_browser
 from adapters.gmail_ids import get_thread_id_for_draft, get_thread_id_for_rfc822_message_id
@@ -85,7 +86,8 @@ def _self_sent_candidates() -> list[dict[str, str]] | None:
     search must never turn one error into two.
     """
     try:
-        results = search_threads("in:sent", max_results=10)
+        with quota_patience(0):  # an error reply must not wait a minute for its bonus
+            results = search_threads("in:sent", max_results=10)
     except Exception:
         return None
     candidates = [
@@ -266,7 +268,8 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
             if attachment:
                 result = fetch_attachment(normalized_id, attachment, base_path=base_path, raw=raw, thumbnails=thumbnails)
             elif source == "gmail":
-                result = fetch_gmail(normalized_id, base_path=base_path)
+                with quota_patience(45):  # every attachment draws on the one allowance
+                    result = fetch_gmail(normalized_id, base_path=base_path)
             else:
                 result = fetch_drive(normalized_id, base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
                 if raw:  # the original bytes too, or instead of an unsupported_type refusal (mise-en-space-lasali)

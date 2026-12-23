@@ -393,6 +393,9 @@ Gmail row's position as recency; for an older thread, narrow the query (`before:
   from 25-of-1,292. **If it's there, an absence proves nothing** — raise `max_results` or narrow
   the query before concluding anything isn't there. Gmail and calendar have their own
   (`gmail_truncated`, `calendar_truncated`).
+- **`cues.gmail_partial`** — *matched but unreadable.* Gmail's per-minute limit (or an error) kept
+  some matches out of the rows. The list is incomplete: wait a minute and search again, or split
+  the query by date.
 - **`cues.preview_partial`** — *shown vs fetched.* Fires when the `preview` holds fewer items than
   were actually retrieved, and names the deposit to read for the rest.
 
@@ -1080,12 +1083,12 @@ Both draft ops auto-append the user's Gmail signature (from their sendAs setting
 | `AUTH_EXPIRED` | OAuth token stale | Call `mise.do(operation="setup_oauth")` to re-authenticate (see First Run above) |
 | `NOT_FOUND` | File/thread doesn't exist — or the ID was mis-copied | If the user pasted the ID, don't re-read it by eye: long IDs mis-transcribe (a 44-char Doc ID lost a letter twice in one session, 2026-08-06, mise-en-space-jafide). Search by property instead — `raw_query="modifiedTime > '<date>' and mimeType = 'application/vnd.google-apps.document'"`, or a name fragment — and confirm by title. A 404 from both the ITV and the family mise usually means transcription, not access. Otherwise the file may have been deleted or moved |
 | `PERMISSION_DENIED` | No access to resource | Tell user they need to request access |
-| `RATE_LIMITED` | Hit API quota | The server has already retried (below). A read: wait 30s and retry once. A write: look first (below) |
+| `RATE_LIMITED` | Too many calls in a minute, not a lack of access | The server has usually waited and retried already (below). A read: wait a minute and retry once. A write: look first (below) |
 | `EXTRACTION_FAILED` | Couldn't parse content | Report to user with the file type and error detail |
 
 ### A failed write may already have happened
 
-The server retries reads by itself: up to 3 attempts, with backoff, on a 429, any 5xx, a timeout or a dropped connection. Writes that would duplicate if repeated (the "No" rows below, plus `share`, `update_event` and `replace_text`) are retried **only on a 429**, where Google refused and nothing landed (`retry.py`, `idempotent=False`, since 2026-10-24, mise-en-space-rujopa; every retried function now declares which kind it is, mise-en-space-covubi). So an error from one of those means the write landed **once or not at all**: a 503 or a timeout doesn't say which. When that is the case the error message says "This write may have landed" (mise-en-space-nivode); a `comment` or `comment_reply` that hits a 5xx says it too.
+The server retries reads by itself: up to 3 attempts, with backoff, on a 429 or quota 403, any 5xx, a timeout or a dropped connection. Writes that would duplicate if repeated (the "No" rows below, plus `share`, `update_event` and `replace_text`) are retried **only on a 429 or Gmail's quota 403**, where Google refused and nothing landed (`retry.py`, `idempotent=False`, since 2026-10-24, mise-en-space-rujopa; every retried function now declares which kind it is, mise-en-space-covubi). So an error from one of those means the write landed **once or not at all**: a 503 or a timeout doesn't say which. When that is the case the error message says "This write may have landed" (mise-en-space-nivode); a `comment` or `comment_reply` that hits a 5xx says it too.
 
 | Operation | Safe to repeat? | After an error or unclear result |
 |---|---|---|

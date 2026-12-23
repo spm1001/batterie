@@ -42,6 +42,7 @@ from tools.search_format import (
     format_activity_result,
     format_drive_result,
     format_gmail_result,
+    gmail_completeness_cues,
 )
 from tools.search_calendar import (
     calendar_property_filter,
@@ -346,11 +347,7 @@ def do_search(
         try:
             gmail_search = futures["gmail"].result()
             result.gmail_results = [format_gmail_result(r) for r in gmail_search.results]
-            if gmail_search.truncated:
-                result.cues["gmail_truncated"] = (
-                    f"Results capped at {len(gmail_search.results)} — more exist. "
-                    "Narrow the query or increase max_results to see all."
-                )
+            result.cues.update(gmail_completeness_cues(gmail_search))
             # Place the senders (mise-fajabe). Cached + parallel in the
             # adapter, so a session's recurring correspondents cost one
             # lookup each. Best-effort: never fails the search.

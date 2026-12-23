@@ -48,7 +48,7 @@ docs/           Design documents and references
 | `markdown_import.py` | The fence regex (`_FENCE_OPEN_RE`) the footnote and chip passes mask code with; its old pre-import rewrite was retired 2026-11-28 (see Gotchas) | tools |
 | `filters.py` | Attachment filtering logic (`is_trivial_attachment`, `filter_attachments`, and `trivial_reason`, which says why a part was hidden: images by shown size, see `extractors/inline_images.py`) — holds two `lru_cache`s | adapters, tools |
 | `validation.py` | ID/URL validation (`validate_drive_id`, `validate_gmail_id`, etc.) | tools, adapters |
-| `retry.py` | Retry decorator with exponential backoff and jitter. `idempotent=` is REQUIRED (mise-en-space-covubi): True retries 5xx, 429 and httpx transport errors; False (a write that duplicates on repeat) retries only 429, and its final error says "This write may have landed" and is not retryable. A missing keyword fails at import; `tests/unit/test_retry_idempotent_declared.py` AST-scans every site | adapters |
+| `retry.py` | Retry decorator with exponential backoff and jitter. `idempotent=` is REQUIRED (mise-en-space-covubi): True retries 5xx, 429 and httpx transport errors; False (a write that duplicates on repeat) retries only 429 and Gmail's quota 403, and its final error says "This write may have landed" and is not retryable. A missing keyword fails at import; `tests/unit/test_retry_idempotent_declared.py` AST-scans every site | adapters |
 | `logging_config.py` | Structured logging setup (`logger`, `log_retry`) | everywhere |
 | `cues_util.py` | Identity cues (`with_identity`, `current_user_email`) — Protocol-typed, deliberately no adapter import | tools, models |
 
@@ -108,7 +108,7 @@ Errors are `MiseError` (in `models.py`) with `ErrorKind`: `AUTH_EXPIRED`, `NOT_F
 
 **The conversion contract is deliberately two-tier** (mise-en-space-ceroru — don't "fix" the second tier into the first):
 
-- **API-facing adapters convert at the adapter layer.** `drive.py` and `gmail.py` (plus thinner docs/sheets/slides call sites) map Google's HTTP taxonomy to `MiseError` kinds — the status code carries meaning (403→PERMISSION_DENIED, 404→NOT_FOUND, 429→RATE_LIMITED) and a `retryable` hint the tools layer couldn't reconstruct from a bare exception.
+- **API-facing adapters convert at the adapter layer.** `drive.py` and `gmail.py` (plus thinner docs/sheets/slides call sites) map Google's HTTP taxonomy to `MiseError` kinds — the status code carries meaning (403→PERMISSION_DENIED unless it is a per-minute quota refusal, 404→NOT_FOUND, 429→RATE_LIMITED) and a `retryable` hint the tools layer couldn't reconstruct from a bare exception.
 - **Processing adapters raise bare.** The conversion family (office, pdf, conversion, image, charts, forms, activity, genai, cdp) raises `ValueError`/`Exception` or returns None: their failures are local processing errors whose message IS the diagnostic — a MiseError wrapper would add ceremony, not information.
 - **Every tools-layer funnel converts uniformly, so nothing reaches an MCP response raw:** fetch (`tools/fetch/router.py` — MiseError→its kind, ValueError→invalid_input, Exception→unknown), search (`tools/search.py` — per-source catch into `errors[]`; one source failing doesn't block the others), do() (`run_operation` in `tools/dispatch.py` — never raises; an exception escaping a handler becomes kind INTERNAL, since handlers format their own errors), and server.py's wrapper as backstop.
 

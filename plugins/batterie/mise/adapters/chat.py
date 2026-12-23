@@ -26,7 +26,7 @@ import httpx
 
 from adapters.http_client import get_sync_client
 from models import ErrorKind, MiseError
-from retry import with_retry
+from retry import google_status, to_mise_error, with_retry
 
 CHAT_API = "https://chat.googleapis.com/v1"
 
@@ -82,7 +82,7 @@ def _error_reasons(e: httpx.HTTPStatusError) -> tuple[str, set[str], str]:
 
 def _convert_error(e: httpx.HTTPStatusError, subject: str) -> MiseError:
     """Map Chat's refusals onto MiseError kinds with the next move named."""
-    status = e.response.status_code
+    status = google_status(e)
     google, reasons, method = _error_reasons(e)
     details: dict[str, Any] = {"subject": subject, "http_status": status, "diagnosed": True}
     if status == 403 and "ACCESS_TOKEN_SCOPE_INSUFFICIENT" in reasons:
@@ -107,6 +107,8 @@ def _convert_error(e: httpx.HTTPStatusError, subject: str) -> MiseError:
             f"link. Google said: {google}",
             details=details,
         )
+    if status == 429:
+        return to_mise_error(e)
     if status == 400:
         return MiseError(
             ErrorKind.INVALID_INPUT,
@@ -122,7 +124,7 @@ def _call(fn: Callable[..., dict[str, Any]], url: str, subject: str, **kw: Any) 
     try:
         return fn(url, **kw)
     except httpx.HTTPStatusError as e:
-        status = e.response.status_code
+        status = google_status(e)
         if status in (401, 429) or status >= 500:
             raise  # with_retry retries 429/5xx, and turns a final 401 into AUTH_EXPIRED
         raise _convert_error(e, subject) from e

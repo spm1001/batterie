@@ -45,7 +45,7 @@ from adapters.org_map import division_for
 from cues_util import current_user_email
 from logging_config import logger
 from models import DirectoryPerson, ErrorKind, MiseError, PeopleSearchResults
-from retry import with_retry
+from retry import google_status, with_retry
 
 _ADMIN_USERS_API = "https://admin.googleapis.com/admin/directory/v1/users"
 
@@ -98,7 +98,7 @@ def _parse_person(data: dict[str, Any]) -> DirectoryPerson:
 
 def _convert_error(e: httpx.HTTPStatusError, subject: str) -> MiseError:
     """Map the Directory API's HTTP taxonomy onto MiseError kinds."""
-    status = e.response.status_code
+    status = google_status(e)
     body = e.response.text[:300]
     if status == 400 and "userKey" in body:
         # A GROUP address, not a person — users.get answers "Type not supported:

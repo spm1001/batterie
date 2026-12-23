@@ -51,6 +51,7 @@ from extractors.chat import (
 from models import ErrorKind, FetchResult, MiseError
 from token_store import ambient_mode
 from validation import ChatRef
+from workspace.manager import deposit_lock
 from workspace import get_deposit_folder, write_content, write_manifest
 
 SPACE_CAP = 200
@@ -181,9 +182,6 @@ def fetch_chat(ref: ChatRef, base_path: Path | None = None) -> FetchResult:
     )
 
     resource_id = (thread or ref.space).rsplit("/", 1)[-1]
-    folder = get_deposit_folder("chat", title, resource_id, base_path=base_path)
-    content_path = write_content(folder, content)
-
     times = sorted(m.get("createTime", "") for m in messages if m.get("createTime"))
     who = participants(messages, members)
     metadata: dict[str, Any] = {
@@ -202,7 +200,12 @@ def fetch_chat(ref: ChatRef, base_path: Path | None = None) -> FetchResult:
     extra = {**metadata, "participants": who}
     if warnings:
         extra["warnings"] = warnings
-    write_manifest(folder, "chat", title, ref.name, extra=extra)
+    # Two links into one thread arrive under different names (the router locks on
+    # the name) and land in one folder, so the folder's own id is locked here too.
+    with deposit_lock(thread or ref.space):
+        folder = get_deposit_folder("chat", title, resource_id, base_path=base_path)
+        content_path = write_content(folder, content)
+        write_manifest(folder, "chat", title, ref.name, extra=extra)
 
     cues: dict[str, Any] = {"participants": who}
     if times:

@@ -9,7 +9,7 @@ from typing import Any
 
 from adapters.gmail import _is_own_address
 from extractors.gmail import format_message_date
-from models import CommentActivity, DriveSearchResult, GmailSearchResult
+from models import CommentActivity, DriveSearchResult, GmailSearchResult, GmailSearchResults
 from validation import gmail_thread_web_url
 
 
@@ -84,3 +84,27 @@ def format_activity_result(activity: CommentActivity) -> dict[str, Any]:
     if activity.mentioned_users:
         result["mentioned_users"] = activity.mentioned_users
     return result
+
+
+def gmail_completeness_cues(search: GmailSearchResults) -> dict[str, str]:
+    """What the row count doesn't say: matches past the cap, and matches unread.
+
+    The two are separate facts. A search cut short by Gmail's per-minute limit
+    once reported "capped at 74" when nobody had set a cap of 74
+    (mise-en-space-jemaki), so the cap line counts matches, not rows.
+    """
+    cues: dict[str, str] = {}
+    matched = len(search.results) + search.unread
+    if search.truncated:
+        cues["gmail_truncated"] = (
+            f"Results capped at {matched} — more exist. "
+            "Narrow the query or increase max_results to see all."
+        )
+    if search.unread:
+        cues["gmail_partial"] = (
+            f"INCOMPLETE: {search.unread} of {matched} matching threads could not "
+            f"be read ({search.unread_reason}) and are missing from these rows. "
+            "Don't treat this list as everything: wait a minute and search again, "
+            "or split the query by date."
+        )
+    return cues

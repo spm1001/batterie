@@ -517,6 +517,8 @@ class GmailSearchResults:
     """Wrapper for Gmail search results with pagination metadata."""
     results: list[GmailSearchResult]
     truncated: bool = False  # True when more results exist beyond max_results
+    unread: int = 0  # matches Gmail would not let us read; never drop this silently
+    unread_reason: str = ""
 
 
 @dataclass

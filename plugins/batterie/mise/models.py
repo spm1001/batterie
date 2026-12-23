@@ -499,7 +499,7 @@ class GmailSearchResult:
     # For triage
     from_address: str | None = None
     message_count: int = 1
-    has_attachments: bool = False
+    has_attachments: bool | None = False  # None = a light row, not looked at
     attachment_names: list[str] = field(default_factory=list)
     is_unread: bool = False
     label_ids: list[str] = field(default_factory=list)
@@ -509,7 +509,7 @@ class GmailSearchResult:
     last_sender: str | None = None   # From header of the latest message
     from_me: bool | None = None      # latest message is the user's own; None = identity unresolved
     unread_count: int = 0
-    has_invite: bool = False         # thread carries a calendar invite (text/calendar or .ics part) — mise-pinodi
+    has_invite: bool | None = False  # None = a light row that may or may not; thread carries a calendar invite (text/calendar or .ics part) — mise-pinodi
 
 
 @dataclass
@@ -519,6 +519,8 @@ class GmailSearchResults:
     truncated: bool = False  # True when more results exist beyond max_results
     unread: int = 0  # matches Gmail would not let us read; never drop this silently
     unread_reason: str = ""
+    light: int = 0  # rows read without their attachment list, to save quota
+    light_reason: str = ""  # set when even the attachment listing failed
 
 
 @dataclass

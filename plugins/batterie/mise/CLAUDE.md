@@ -338,7 +338,8 @@ Data models have `warnings: list[str]` fields. Extractors populate them during p
 - **`fetch` of a Gmail thread places its participants too**
 - **`org_map.json` is hand-maintained tenant data, and the second ITV-keyed fact mise ships**
 - `search` drive results and every Drive deposit manifest carry `last_modified_by` (mise-en-space-tanoti)
-- `search` gmail results carry `has_invite` (thread has a calendar invite — free, from the parts mask) so triage can spot meetings
+- `search` gmail results carry `has_invite` (thread has a calendar invite) so triage can spot meetings
+- **A Gmail search over 50 rows reads most of them light** (`plan_reads`; `cues.gmail_light_rows`), because Gmail prices a full thread at three times a metadata one
 - **Google Chat, read as the user**
 - `search` accepts `time_min`/`time_max` (ISO date or datetime) for the **calendar** source
 - `search` gmail results and `fetch` thread metadata carry `web_link`

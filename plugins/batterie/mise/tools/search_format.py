@@ -107,4 +107,17 @@ def gmail_completeness_cues(search: GmailSearchResults) -> dict[str, str]:
             "Don't treat this list as everything: wait a minute and search again, "
             "or split the query by date."
         )
+    if search.light:
+        why = (
+            f"Gmail's attachment listing failed ({search.light_reason}), so none of them was checked."
+            if search.light_reason else
+            "Gmail listed no attachment for them, which misses one sitting on a message "
+            "that didn't match the query."
+        )
+        cues["gmail_light_rows"] = (
+            f"{search.light} of {len(search.results)} rows were read without their "
+            f"attachment list, to stay inside Gmail's limit. {why} On those rows "
+            "has_attachments is null, meaning not known, and so is has_invite unless an "
+            "invite was found. Fetch the thread to be sure."
+        )
     return cues

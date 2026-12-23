@@ -32,7 +32,7 @@ from retry import with_retry
 from adapters.http_client import get_sync_client
 from cues_util import current_user_email
 from adapters.gmail_draft_attachments import with_attachments
-from adapters.gmail_search_rows import read_threads
+from adapters.gmail_search_rows import ROW_FIELDS, plan_reads, read_threads
 from extractors.gmail import parse_message_payload, parse_attachments_from_payload, parse_forwarded_messages
 from extractors.automated_sender import automated_reason
 from html_convert import select_body_text
@@ -390,23 +390,16 @@ def search_threads(
     # Preserve snippets from list response — individual fetch with fields mask doesn't include them
     snippets_by_id = {t["id"]: t.get("snippet", "") for t in threads}
 
-    # Step 2: Fetch thread metadata individually
-    # Fields mask gives us payload parts tree (for attachment filenames)
-    # without message body data. Per-message snippet included so the result
-    # can reflect the LATEST message, not the thread-list snippet (which Gmail
-    # draws from an arbitrary message — observed misattributing authorship).
-    # Two levels of parts: calendar invites nest text/calendar inside
-    # multipart/alternative, so a one-level mask misses it (mise-pinodi).
-    search_fields = (
-        "id,messages(id,internalDate,labelIds,snippet,"
-        "payload(headers,mimeType,parts(filename,mimeType,body(attachmentId,size),"
-        "parts(filename,mimeType,body(attachmentId,size)))))"
-    )
+    # Step 2: Read each thread's row (adapters/gmail_search_rows.py)
+    def list_page(q: str, token: str | None) -> dict[str, Any]:
+        page = {"q": q, "maxResults": 100, **({"pageToken": token} if token else {})}
+        return client.get_json(f"{_GMAIL_API}/threads", params=page)
 
+    plan = plan_reads(list_page, query, [t["id"] for t in threads])
     reads = read_threads(
         lambda thread_id: client.get_json(
             f"{_GMAIL_API}/threads/{thread_id}",
-            params={"format": "full", "fields": search_fields},
+            params={"format": plan.format_for(thread_id), "fields": ROW_FIELDS},
         ),
         [t["id"] for t in threads],
     )
@@ -452,7 +445,8 @@ def search_threads(
 
         # Calendar invite present anywhere in the thread? Free — the parts
         # tree is already in the fields mask (mise-pinodi).
-        has_invite = any(
+        light = plan.format_for(resp_thread_id) != "full"
+        has_invite = resp_thread_id in plan.invites or any(
             payload_has_calendar_part(msg.get("payload", {})) for msg in messages
         )
 
@@ -465,17 +459,20 @@ def search_threads(
             date=_parse_date(headers.get("Date"), first_msg.get("internalDate")),
             from_address=headers.get("From"),
             message_count=len(messages),
-            has_attachments=len(attachment_names) > 0,
+            has_attachments=None if light else len(attachment_names) > 0,
             attachment_names=attachment_names,
             is_unread=unread_count > 0,
             label_ids=first_label_ids,
             last_sender=last_sender,
             from_me=_is_own_address(last_sender),
             unread_count=unread_count,
-            has_invite=has_invite,
+            has_invite=has_invite or (None if light else False),
         ))
 
-    return GmailSearchResults(results, truncated, reads.unread, reads.reason)
+    return GmailSearchResults(
+        results, truncated, reads.unread, reads.reason,
+        light=sum(r.has_attachments is None for r in results), light_reason=plan.failed,
+    )
 
 
 # =============================================================================

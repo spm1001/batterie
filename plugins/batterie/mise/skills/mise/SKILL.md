@@ -396,6 +396,10 @@ Gmail row's position as recency; for an older thread, narrow the query (`before:
 - **`cues.gmail_partial`** — *matched but unreadable.* Gmail's per-minute limit (or an error) kept
   some matches out of the rows. The list is incomplete: wait a minute and search again, or split
   the query by date.
+- **`cues.gmail_light_rows`** — *read without the attachment list.* A Gmail search over 50 rows reads
+  in full only the threads Gmail says have attachments. On the others `has_attachments` is null, and
+  so is `has_invite` unless an invite was found. Null means not known: fetch the thread before saying
+  it has none.
 - **`cues.preview_partial`** — *shown vs fetched.* Fires when the `preview` holds fewer items than
   were actually retrieved, and names the deposit to read for the rest.
 
@@ -433,7 +437,7 @@ a subject-line fragment — not the descriptive name of the thing being discusse
 nowhere in the headers. Never read an empty Gmail result as absence until you have re-queried that
 way two or three times.
 
-Gmail results carry a free `has_invite` flag (the thread contains a calendar invite). It costs no extra call, but it's only a flag — to know whether the meeting is still on, `fetch` the thread and read `cues.invite_state` (see "After Every Fetch"). Filter for invites with `jq '.gmail_results[] | select(.has_invite)'`.
+Gmail results carry a `has_invite` flag (the thread contains a calendar invite; null on a row where it isn't known, see `gmail_light_rows`). It's only a flag — to know whether the meeting is still on, `fetch` the thread and read `cues.invite_state` (see "After Every Fetch"). Filter for invites with `jq '.gmail_results[] | select(.has_invite)'`; on a search over 50 rows that drops the nulls, so search `filename:ics` when every meeting matters.
 
 See `references/filtering-results.md` for patterns.
 

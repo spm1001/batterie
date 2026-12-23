@@ -18,6 +18,17 @@ from logging_config import logger
 from models import ErrorKind, MiseError
 from retry import spend_patience, to_mise_error
 
+# The parts tree (for attachment names) without message bodies. Two levels:
+# calendar invites nest text/calendar inside multipart/alternative, so a
+# one-level mask misses it (mise-pinodi). A metadata read ignores the parts.
+ROW_FIELDS = (
+    "id,messages(id,internalDate,labelIds,snippet,"
+    "payload(headers,mimeType,parts(filename,mimeType,body(attachmentId,size),"
+    "parts(filename,mimeType,body(attachmentId,size)))))"
+)
+# Searches bigger than this read most rows light: 40 units a thread, not 120.
+LIGHT_ABOVE = 50
+
 # Waits after successive refusals of the SAME thread. Google's window is a
 # minute, so the first waits are short in case the window is about to turn.
 _QUOTA_WAITS_S = (5, 10, 20, 30)
@@ -40,6 +51,74 @@ _now = time.monotonic
 # eight searches took nine minutes to return the same rows. A turn that did
 # read something says nothing, because the allowance is refilling.
 _gave_up_at = float("-inf")
+
+
+# Gmail counts an .ics as an attachment, so invites are listed apart: in one
+# 150-row search it flagged 86 threads where 16 had a real file.
+_FILES = "has:attachment -filename:ics"
+_INVITES = "filename:ics"
+# An invite with papers attached is ruled out of _FILES by its own .ics.
+_INVITES_WITH_FILES = (
+    "filename:ics {filename:pdf filename:doc filename:docx filename:ppt filename:pptx "
+    "filename:xls filename:xlsx filename:csv filename:zip}"
+)
+# Gmail doesn't list in a dependable order (measured 23 Dec 2026), so a flagged
+# thread can sit deeper in a side listing than in the search itself.
+_EXTRA_PAGES = 4
+
+
+@dataclass
+class ReadPlan:
+    """Which threads need the dear read. `full` None means all of them."""
+    full: set[str] | None = None
+    invites: set[str] = field(default_factory=set)
+    failed: str = ""  # why the listings gave nothing, when they did
+
+    def format_for(self, thread_id: str) -> str:
+        return "full" if self.full is None or thread_id in self.full else "metadata"
+
+
+def plan_reads(
+    list_page: Callable[[str, str | None], dict[str, Any]],
+    query: str,
+    thread_ids: list[str],
+) -> ReadPlan:
+    """
+    For a big search, ask Gmail which matches carry attachments or invites.
+
+    A listing costs 10 units per 100 threads. Over 7 searches (23 Dec 2026) the
+    first of these found 117 of 122 threads with attachments, at 39-60% of the
+    price of reading everything in full.
+
+    The plan only saves quota, so its failure must not cost the search: it falls
+    back to light rows, the cheaper side to err on when quota is the trouble.
+    """
+    if len(thread_ids) <= LIGHT_ABOVE:
+        return ReadPlan()
+    prefix = f"({query}) " if query.strip() else ""
+    wanted = set(thread_ids)
+
+    def listed(term: str) -> set[str]:
+        found: set[str] = set()
+        token: str | None = None
+        for _ in range(len(thread_ids) // 100 + 1 + _EXTRA_PAGES):
+            page = list_page(prefix + term, token)
+            found |= wanted & {t["id"] for t in page.get("threads", [])}
+            token = page.get("nextPageToken")
+            if not token or found == wanted:
+                break
+        return found
+
+    try:
+        invites = listed(_INVITES)
+        files = listed(_FILES)
+        return ReadPlan(full=files | (listed(_INVITES_WITH_FILES) if invites else set()), invites=invites)
+    except Exception as e:
+        error = to_mise_error(e)
+        if error.kind == ErrorKind.AUTH_EXPIRED:
+            raise error from e
+        logger.warning(f"Gmail attachment listing failed, reading rows light: {error.message}")
+        return ReadPlan(full=set(), failed=error.kind.value)
 
 
 @dataclass

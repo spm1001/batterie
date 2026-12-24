@@ -139,6 +139,7 @@ passe run tests/checkout-flow.passe
 - `run --fresh`: `Target.createBrowserContext` (sent with `browser=True`; on a page session it fails once the page closes, which leaked six contexts on 22 Nov 2026), the tab is created in it, and `close_tab` disposes it. `cookies`: `Storage.getCookies` for the fresh context, page-scoped `Network.getCookies` otherwise; values hashed. `client.send_to_page()` sends page-wide calls (focus emulation) on the top page session while a frame is selected; on an iframe session `Emulation.setFocusEmulationEnabled` hung 1 run in 2 in Sky's Sourcepoint frame.
 - `download <target>`: `Browser.setDownloadBehavior` `allowAndName` with events on (browser-level, per context in `--fresh`), trusted click, wait for `downloadWillBegin` then `downloadProgress` completed, rename guid to the suggested name with ` (n)` on collision, then restore `default`. Chrome's plain `allow` overwrote same-named files (3 downloads, 1 file, 23 Nov 2026).
 - `click-at X Y` / `keys "text"` / `screenshot --css`: pixel-app verbs. click-at reuses the trusted path (focus emulation via `send_to_page`, real `Input.dispatchMouseEvent`); keys sends keyDown(text)+keyUp per char (`type` uses `Input.insertText`, invisible to canvases); `--css` sets the capture clip's scale to 1/dpr so picture pixels equal CSS pixels (a dpr-2 capture shown downscaled made eye-read coordinates wrong by about 2.5x, 23 Nov 2026).
+- `window look` / `window press <key>` / `window pin` (`window.py`, also `passe window ...`): Chrome's own pop-ups, on a browser streamed from a local Selkies container, found by the CDP port it publishes. A page loses `document.hasFocus()` while a pop-up is up (measured, Chrome 159), so `press` and `pin` refuse when a page has it; the address bar also takes it, so `pin` also wants a `look` from the last two minutes, and uses it up. A failed step in a visible, unfocused page adds a `hint`.
 - `upload <sel-or-ref> <path>...` — `DOM.setFileInputFiles` by objectId, then reads one byte of each chosen file in the page: a path the browser cannot open still lands in `input.files` (size 0) and fails only at submit, so the read-back is what catches it. `PASSE_BROWSER_FILES=<local>:<browser>` maps a shared folder for a containerised or remote browser (the atelier writes it); files outside it are copied in, 0644.
 - `type <selector> <text>` — character-by-character via `Input.insertText`. Works with React, Vue, and plain HTML. Auto-detects controlled inputs and falls back to `nativeInputValueSetter` if needed.
 - `fill <selector> <value>` — set value directly. Faster but may not trigger framework reactivity. Use `type` if unsure.
@@ -365,23 +366,27 @@ Modular package under `src/passe/`:
 
 | Module | What |
 |--------|------|
-| `parser.py` | DSL parsing: `parse_script`, `split_inline`, verb sets (`KNOWN_VERBS`, `NAV_VERBS`) |
+| `parser.py` | The DSL: `VERBS`, the one table of verbs (least arguments, help text), which `KNOWN_VERBS`, the argument check and `passe run --help` are made from; `parse_script`, `split_inline` |
 | `client.py` | `CDPClient` — WebSocket message routing, tab lifecycle, network capture |
 | `connection.py` | `connect()` context manager, `discover_chrome()`, Chrome discovery/launch, `set_cdp_override()` |
-| `verbs.py` | Re-export shim — imports from `verbs_navigation`, `verbs_interaction`, `verbs_observation`, `verbs_control` |
+| `verbs.py` | Re-export shim — imports from `verbs_navigation`, `verbs_interaction`, `verbs_observation`, `verbs_reading`, `verbs_control` |
 | `verbs_navigation.py` | `do_navigate`, `do_back`, `do_forward`, `do_reload`, `do_wait_idle` |
 | `verbs_interaction.py` | `do_click`, `do_type`, `do_fill`, `do_select`, `do_press`, `do_hover`, `do_tap`, `do_swipe`, `do_scroll` (~296 lines) |
-| `verbs_observation.py` | `do_screenshot`, `do_snapshot`, `do_read`, `do_fetch`, `do_eval`, `do_watch`, `do_ax_tree`, `do_ax_find`, `do_ax_node` (~960 lines) |
+| `verbs_observation.py` | `do_screenshot`, `do_snapshot`, `do_eval`, `do_watch`, `do_ax_tree`, `do_ax_find`, `do_ax_node`, `do_cookies` |
+| `verbs_reading.py` | `do_read` and `do_fetch`, a page as markdown, as a run of named stages |
+| `window.py` | `do_window`: Chrome's own pop-ups, on a streamed browser |
 | `verbs_control.py` | `do_wait_for`, `do_wait_stable`, `do_frame`, `do_device`, `do_viewport` (~117 lines) |
-| `runner.py` | `run_script()` dispatch loop, capture summary helpers |
+| `runner.py` | `run_script()` loop and one small `@_handles('verb')` function per verb, which turns the DSL's arguments into a `do_X` call and its answer into the step's JSON |
 | `commands.py` | CLI subcommands: `cmd_run`, `cmd_screenshot`, `cmd_eval`, `cmd_devices` |
-| `cli.py` | Entry point: `main()`, help text, re-exports for backward compat |
+| `cli.py` | Entry point: global flags, then `_COMMANDS`, one `_cli_X(args, opts)` per command; help text; re-exports for backward compat |
 | `extraction.py` | passe's one trafilatura call (`trafilatura_markdown`, `TRAFILATURA_OPTIONS`); the fast path, the cascade, iframe descent and `tests/bench` all import it (zero passe imports) |
 | `_libs.py` | JS constants (Readability.js, Turndown.js, shadow flattening, extraction) |
 | `_devices.py` | Device emulation presets |
 | `log_daemon.py` | Continuous multi-tab capture daemon — own WebSocket handler, NOT CDPClient |
 | `log_lifecycle.py` | Daemon management: start/stop/status/pause/unpause (stdlib only) |
 | `log_query.py` | JSONL reader/formatter for `passe log` commands (zero passe imports) |
+
+**To add a verb:** a row in `parser.VERBS`, a `do_X` in the right `verbs_*` file (named in the `verbs.py` shim), and a `@_handles` function in `runner.py`. `tests/test_verb_table.py` fails if one is missing.
 
 Dependency graph is a strict DAG: parser/client (foundation) → connection/verbs → runner → commands → cli. `log_daemon.py` sits parallel to verbs (imports `discover_chrome()` from connection, nothing else). `log_lifecycle.py` sits parallel to log_daemon (stdlib only, manages daemon as external process). `log_query.py` sits parallel to runner (zero passe imports). No circular imports. `cli.py` re-exports all public symbols so `from passe.cli import X` still works — but new code should import from the owning module. Tests that mock verbs must patch `passe.runner.do_X` (when mocking inside `run_script`) or `passe.verbs.do_X` (when mocking inside another verb like `do_watch`).
 

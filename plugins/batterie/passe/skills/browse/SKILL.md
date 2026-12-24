@@ -105,7 +105,17 @@ Available presets: iPhone 14 Pro, iPhone SE, Pixel 7, iPad Air, iPad Pro 11, Des
 
 **A page that says `blocked` isn't the page.** When a site answers with a bot check or a short refusal (403, 429, 503), `fetch` exits 1 with `ok: false` and `blocked`, and `extract` fails the script but keeps the tab. Try once more after a few seconds. If it's still there, ask the person to clear it in the browser, then `--reuse-tab`.
 
-**Chrome's own dialogs are out of reach.** A confirm raised by the browser itself ("Remove extension?", a permission prompt, a native print or file dialog) belongs to the browser window, not the page, so neither CDP nor the Claude in Chrome extension can click it. Hand that click to the human. `chrome://` pages themselves *are* scriptable through passe (extensions are barred from them): `chrome://sync-internals` and `chrome.management` on `chrome://extensions` both answered `eval` on the atelier, 22 Nov 2026. An API that needs a user gesture (`chrome.management.uninstall`) takes one from `click --trusted`.
+**Chrome's own dialogs are out of reach.** A confirm raised by the browser itself ("Remove extension?", a permission prompt, a native print or file dialog) belongs to the browser window, not the page, so neither CDP nor the Claude in Chrome extension can click it. Hand that click to the human, unless the browser is streamed from a container on this machine (below). `chrome://` pages themselves *are* scriptable through passe (extensions are barred from them): `chrome://sync-internals` and `chrome.management` on `chrome://extensions` both answered `eval` on the atelier, 22 Nov 2026. An API that needs a user gesture (`chrome.management.uninstall`) takes one from `click --trusted`.
+
+**Passkeys, on a streamed browser.** A sign-in that never finishes may be waiting on Chrome's "Use a saved passkey?". Keep the page open and in front, and look before every press:
+
+```bash
+passe run --foreground --keep-tab -c 'goto https://site.com/login; click "Sign in with a passkey"; wait 2; window look'
+passe window press Return    # then `passe window look` again
+passe window pin             # only when the picture asks for the PIN; types it once, never shows it
+```
+
+Read the picture named in the output each time. `press` and `pin` refuse if the page would get the keys, but can't tell a pop-up from the address bar. A wrong PIN counts towards Google locking it, so if the first is refused, stop and ask.
 
 **A background tab doesn't render unless passe keeps it awake.** passe keeps every background tab it opens painting frames (an invisible screencast), so screenshots return; before 15 Dec 2026 the second background capture in a browser could hang for minutes (passe-tipuke). The page itself still sees a hidden tab: media stays unloaded (`readyState` 0), animations and `requestAnimationFrame` are throttled, and an infinite list or lazy image that waits for an IntersectionObserver never loads (on the bench, 15 of 60 items). For those pages add **`--awake`** (`passe --awake run …`, or `PASSE_AWAKE=1`): the tab then acts focused and visible, lists load and media plays, still without stealing the person's foreground. Leave it off for tag and consent work, because visibility-gated tags fire under it. `--foreground` remains the way to put a page in front of a human.
 

@@ -103,6 +103,8 @@ passe --device "iPhone 14 Pro" --dpr 1 look https://example.com
 
 Available presets: iPhone 14 Pro, iPhone SE, Pixel 7, iPad Air, iPad Pro 11, Desktop 1080p.
 
+**A page that says `blocked` isn't the page.** When a site answers with a bot check or a short refusal (403, 429, 503), `fetch` exits 1 with `ok: false` and `blocked`, and `extract` fails the script but keeps the tab. Try once more after a few seconds. If it's still there, ask the person to clear it in the browser, then `--reuse-tab`.
+
 **Chrome's own dialogs are out of reach.** A confirm raised by the browser itself ("Remove extension?", a permission prompt, a native print or file dialog) belongs to the browser window, not the page, so neither CDP nor the Claude in Chrome extension can click it. Hand that click to the human. `chrome://` pages themselves *are* scriptable through passe (extensions are barred from them): `chrome://sync-internals` and `chrome.management` on `chrome://extensions` both answered `eval` on the atelier, 22 Nov 2026. An API that needs a user gesture (`chrome.management.uninstall`) takes one from `click --trusted`.
 
 **A background tab doesn't render unless passe keeps it awake.** passe keeps every background tab it opens painting frames (an invisible screencast), so screenshots return; before 15 Dec 2026 the second background capture in a browser could hang for minutes (passe-tipuke). The page itself still sees a hidden tab: media stays unloaded (`readyState` 0), animations and `requestAnimationFrame` are throttled, and an infinite list or lazy image that waits for an IntersectionObserver never loads (on the bench, 15 of 60 items). For those pages add **`--awake`** (`passe --awake run …`, or `PASSE_AWAKE=1`): the tab then acts focused and visible, lists load and media plays, still without stealing the person's foreground. Leave it off for tag and consent work, because visibility-gated tags fire under it. `--foreground` remains the way to put a page in front of a human.
@@ -438,7 +440,7 @@ passe log stop
 | Flag | Behavior |
 |------|----------|
 | (default) | Create → close on success, keep + record on failure |
-| `--keep-tab` | Keep + record; a same-origin tab from a previous `--keep-tab` run is replaced, not accumulated |
+| `--keep-tab` | Keep + record. Replaces the tab passe itself kept at that origin last time, if it hasn't moved since. Tabs a person opened, moved, or signed in to through `passe login` are left alone |
 | `--reuse-tab` | Attach deterministically: `--tab` match → cached eN refs → last kept tab → goto-origin match → **fail with the open-tab list**. Never grabs an unrelated tab. Stderr names which rung won. |
 | `--tab <id-or-url-substring>` | Explicit target for `--reuse-tab` |
 | `--flash [secs]` | Best-effort auto-close timer, explicit only — Chrome blocks `window.close()` on tabs with navigation history |

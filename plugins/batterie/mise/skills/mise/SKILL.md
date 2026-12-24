@@ -396,6 +396,9 @@ Gmail row's position as recency; for an older thread, narrow the query (`before:
 - **`cues.gmail_partial`** — *matched but unreadable.* Gmail's per-minute limit (or an error) kept
   some matches out of the rows. The list is incomplete: wait a minute and search again, or split
   the query by date.
+- **The MIT kit's mise doesn't send these two Gmail cues yet** (`gmail_partial`, and `gmail_light_rows`
+  below). It can drop Gmail matches it was refused and say nothing, so on an ITV account the absence
+  of a cue proves nothing. When a big ITV search looks short, split it by date and compare.
 - **`cues.gmail_light_rows`** — *read without the attachment list.* A Gmail search over 50 rows reads
   in full only the threads Gmail says have attachments. On the others `has_attachments` is null, and
   so is `has_invite` unless an invite was found. Null means not known: fetch the thread before saying

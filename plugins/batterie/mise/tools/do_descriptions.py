@@ -1,7 +1,7 @@
 """do()'s two tool descriptions — server.py picks one at decoration time.
 
 Split from tools/dispatch.py (its 500-line cap) when Sheets row inserts and
-deletes landed. DO_DESCRIPTION_FULL is hard-capped at 2048 characters: over
+deletes landed. DO_DESCRIPTION_FULL is held to 2048 characters, the pre-2.1.295 Claude Code limit (mise-en-space-detozu): over
 it the API drops schema properties silently, and
 tests/unit/test_tool_description_budget.py keeps 100 of headroom.
 """

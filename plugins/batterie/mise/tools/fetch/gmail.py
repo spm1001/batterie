@@ -18,7 +18,7 @@ from validation import is_gmail_api_id, diagnose_fetch_404
 from workspace.manager import deposit_lock
 from workspace import get_deposit_folder, write_content, write_figures, write_manifest, write_image, write_raw
 
-from .common import _build_cues, _deposit_pdf_thumbnails, pdf_page_fidelity
+from .common import _build_cues, _deposit_pdf_thumbnails, deposit_sheet_notes, page_picture_cue, pdf_page_fidelity
 from .gmail_attachments import (
     MAX_EAGER_ATTACHMENTS,
     _download_attachment_bytes,
@@ -404,7 +404,7 @@ def fetch_attachment(
     attachment_name: str,
     base_path: Path | None = None,
     raw: bool = False,
-    thumbnails: bool = True,
+    thumbnails: bool | None = None,
 ) -> FetchResult | FetchError:
     """
     Fetch a single named attachment from a Gmail thread.
@@ -519,14 +519,15 @@ def fetch_attachment(
         raw_extras = _deposit_raw(folder, content_bytes, attachment_name) if raw else {}
 
         all_warnings = warnings + result.warnings + raw_extras.get("warnings", [])
-        extra: dict[str, Any] = {"source": source_label, "gmail_thread_id": thread_id}
+        notes = deposit_sheet_notes(folder, result.spreadsheet_data)
+        extra: dict[str, Any] = {"source": source_label, "gmail_thread_id": thread_id, **notes}
         if raw_extras.get("raw_file"):
             extra["raw_file"] = raw_extras["raw_file"]
         if all_warnings:
             extra["warnings"] = all_warnings
         write_manifest(folder, office_type, title, thread_id, extra=extra)
 
-        cues = _build_cues(folder, warnings=all_warnings if all_warnings else None)
+        cues = _build_cues(folder, warnings=all_warnings if all_warnings else None) | notes
 
         return FetchResult(
             path=str(folder),
@@ -596,7 +597,7 @@ def fetch_attachment(
             extra["warnings"] = all_warnings
         write_manifest(folder, "pdf", title, thread_id, extra=extra)
 
-        cues = _build_cues(folder, warnings=all_warnings if all_warnings else None)
+        cues = _build_cues(folder, warnings=all_warnings if all_warnings else None) | page_picture_cue(thumbnails)
 
         return FetchResult(
             path=str(folder),

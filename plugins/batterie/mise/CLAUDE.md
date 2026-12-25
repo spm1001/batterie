@@ -364,7 +364,7 @@ Data models have `warnings: list[str]` fields. Extractors populate them during p
 - `fetch` accepts `raw=True` alongside `attachment=`, and on Drive files (original bytes; an unextractable binary deposits its bytes instead of refusing)
 - `fetch` cues `possible_secrets` (kinds and lines, never values) when a deposit holds a credential
 - `fetch` accepts optional `tabs` param (list of tab names) to fetch only specific tabs from spreadsheets
-- `fetch` accepts `thumbnails=False`
+- `fetch` makes PDF page pictures only with `thumbnails=True`
 - `fetch` accepts `crops=False`
 - **PDF page-citation fidelity is measured, never inferred**
 - `fetch` accepts `suggestions=` for Google Docs carrying suggested edits

@@ -15,9 +15,10 @@ from urllib.parse import quote
 
 import orjson
 
-from models import SpreadsheetData, SheetTab, ChartData, CellValue, ErrorKind, MiseError
+from models import SpreadsheetData, SheetNote, SheetTab, ChartData, CellValue, ErrorKind, MiseError
 from retry import with_retry
 from adapters.http_client import get_sync_client
+from adapters.sheet_notes import fetch_notes
 from adapters.charts import get_charts_from_spreadsheet, render_charts_as_pngs
 
 
@@ -238,6 +239,15 @@ def fetch_spreadsheet(
                     if isinstance(cell, str) and cell.startswith("="):
                         formula_count += 1
 
+    # Extra to the values, so a failure here must not lose the sheet
+    notes: list[SheetNote] | None = []
+    if grid_sheets:
+        try:
+            notes = fetch_notes(client, spreadsheet_id, [name for name, _ in grid_sheets])
+        except Exception as e:
+            notes = None
+            warnings.append(f"Could not check for notes on cells: {e}")
+
     # Add non-GRID sheets (OBJECT sheets = chart sheets) with empty values
     for name, sheet_type in all_sheet_info:
         if sheet_type != "GRID":
@@ -266,6 +276,7 @@ def fetch_spreadsheet(
         chart_render_time_ms=chart_render_time_ms,
         formula_count=formula_count,
         merged_cell_count=merged_cell_count,
+        notes=notes,
     )
     result.warnings.extend(warnings)
     return result

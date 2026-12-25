@@ -5,6 +5,7 @@ Contains _build_cues, _build_email_context_metadata,
 _enrich_with_comments, and text file detection.
 """
 
+import csv
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -19,7 +20,7 @@ from extractors.comments import extract_comments_content
 from tools.suggestions import count_untaggable_suggestions
 from extractors.pdf_anchors import insert_crop_anchors
 from extractors.sheets import extract_sheets_per_tab
-from models import MiseError, EmailContext, SlideData
+from models import MiseError, EmailContext, SlideData, SpreadsheetData
 from workspace import write_content, write_page_thumbnail, slugify
 
 
@@ -152,6 +153,29 @@ def _write_per_tab_csvs(
             {"name": tab_name, "sheet_id": tab.sheet_id, "filename": filename}
         )
     return result
+
+
+def deposit_sheet_notes(folder: Path, data: SpreadsheetData | None) -> dict[str, int]:
+    """Write notes.csv if cells carry notes; the count goes in the manifest and cues.
+
+    0 means checked and none there. Empty when the check itself failed, or this isn't a sheet.
+    """
+    if data is None or data.notes is None:
+        return {}
+    if data.notes:
+        with open(folder / "notes.csv", "w", newline="", encoding="utf-8") as f:
+            out = csv.writer(f, lineterminator="\n")
+            out.writerow(["tab", "cell", "note"])
+            out.writerows([n.tab, n.cell, n.text] for n in data.notes)
+    return {"note_count": len(data.notes)}
+
+
+def page_picture_cue(thumbnails: bool | None) -> dict[str, str]:
+    """Say page pictures were left out, unless the caller chose either way."""
+    if thumbnails is not None:
+        return {}
+    return {"page_pictures": "not made. Text and embedded graphics (crop_*.png) are here; to see whole pages, "
+                             "e.g. for a chart drawn as lines or a layout, fetch again with thumbnails=True (about 0.6s a page)"}
 
 
 def _deposit_pdf_thumbnails(

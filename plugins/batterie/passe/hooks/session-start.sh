@@ -5,7 +5,7 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_ROOT="$(dirname "$HOOK_DIR")"
 # Probe the Chrome backend first (2s timeout, best-effort), because the shard
 # depends on it: since the one-plugin fold (bds-jakemi) every batterie user gets
-# passe, most with no browser backend, and "Never WebFetch" is wrong advice there.
+# passe, and some have no Chrome at all.
 # Subagents skip the probe — they inherit the parent's knowledge — and leave the
 # state unknown, which writes the shard unqualified as before.
 STATE="unknown"
@@ -19,7 +19,11 @@ if [ -z "${CLAUDE_SUBAGENT:-}" ]; then
         [ -z "$TO" ] && command -v gtimeout >/dev/null && TO="gtimeout 2"
         CONN_STATUS=$($TO passe status 2>&1 || true)
     fi
-    if echo "$CONN_STATUS" | grep -q "reachable=True"; then STATE="reachable"; else STATE="unreachable"; fi
+    # No answer at all: passe is still being installed by the hook beside this
+    # one (a first session), so say nothing about browsers either way.
+    if echo "$CONN_STATUS" | grep -q "reachable=True"; then STATE="reachable"
+    elif echo "$CONN_STATUS" | grep -q "reachable=on-demand"; then STATE="on-demand"
+    elif [ -n "$CONN_STATUS" ]; then STATE="unreachable"; fi
 fi
 
 # The shard is a hook-generated REGULAR FILE, not a symlink (passe-mezigo):
@@ -39,9 +43,8 @@ if [ -f "$PLUGIN_ROOT/instructions.md" ]; then
         echo "     Edit the source in spm1001/passe, not this copy. -->"
         echo ""
         if [ "$STATE" = "unreachable" ]; then
-            echo "> **No browser backend was reachable when this session started** (\`passe status\` said"
-            echo "> reachable=False, or the passe CLI is missing). Until one is, the WebFetch override below"
-            echo "> does not apply: use WebFetch as normal, and reach for passe only once a backend is set up."
+            echo "> **passe has no browser on this machine yet.** \`passe fetch\` still reads many pages. For the rest,"
+            echo "> install Google Chrome or Chromium, and passe will start it by itself."
             echo ""
         fi
         cat "$PLUGIN_ROOT/instructions.md"

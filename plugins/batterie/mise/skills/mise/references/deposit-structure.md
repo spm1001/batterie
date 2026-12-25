@@ -47,7 +47,7 @@ sheet--budget-2026--xyz789abc/
 └── manifest.json           # includes tabs [{name, filename}], formula_count
 ```
 
-Multi-tab spreadsheets deposit one CSV per tab alongside the combined `content.csv`. Single-tab sheets just get `content.csv`.
+Multi-tab spreadsheets deposit one CSV per tab alongside the combined `content.csv`. Single-tab sheets just get `content.csv`. Notes on cells, if any, are in `notes.csv` (tab, cell, note), counted in `cues.note_count`.
 
 XLSX deposits also include the original `.xlsx` file (original filename preserved) for roundtrip workflows (edit and re-upload without conversion loss). The `formula_count` cue tells you when the raw file matters.
 
@@ -87,7 +87,7 @@ pdf--strategy-update--abc123/
 **Contract guarantees, and their honest limits:**
 
 - Anchors carry **only deterministic fields** (file, page, pixel dimensions). Semantic fields — what the chart shows, its entities and metrics — would require understanding the image, which the extractor cannot do without fabricating; enrich them consumer-side from the crops if you need an index.
-- Crops cover **embedded raster objects** passing a corpus-calibrated filter (min dimension 240px, on ≤3 pages, covering <80% of the page). Vector-drawn charts, full-page background photos and repeated furniture (logos, watermark badges) are excluded — full-page values remain reachable via the page thumbnails.
+- Crops cover **embedded raster objects** passing a corpus-calibrated filter (min dimension 240px, on ≤3 pages, covering <80% of the page). Vector-drawn charts, full-page background photos and repeated furniture (logos, watermark badges) are excluded — full-page values remain reachable by fetching again with `thumbnails=True` (PDF pages come without pictures unless asked; `cues.page_pictures` says so).
 - When page markers are absent from an extraction (markitdown/Drive fallback paths), anchors group in a disclosed block at the end of `content.md` instead of at their pages, and a warning cue says so.
 - No count cap: every qualifying graphic ships (census: median ~4 per document, p90 ~44 on photo-heavy decks).
 

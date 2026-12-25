@@ -102,7 +102,7 @@ def _self_sent_candidates() -> list[dict[str, str]] | None:
     return candidates or None
 
 
-def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", raw: bool = False, thumbnails: bool = True, crops: bool = True) -> FetchResult | FetchError:
+def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", raw: bool = False, thumbnails: bool | None = None, crops: bool = True) -> FetchResult | FetchError:
     """
     Main fetch entry point.
 
@@ -119,9 +119,8 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
         suggestions: For Google Docs with suggested edits — 'accepted'
             (default: suggestions applied), 'original' (suggestions ignored),
             'markup' (explicit {++ins++}/{--del--} spans)
-        thumbnails: Render page/slide thumbnails (PDF pages, Slides, PDF
-            attachments). False skips rendering — the wall-clock and
-            deposit-weight lever for text-only corpus hydration
+        thumbnails: Pictures of PDF pages and slides. Unset: chosen slides yes,
+            PDF pages no (the cue says so). True adds PDF pages; False skips both
     """
     try:
         if suggestions not in ("accepted", "original", "markup"):

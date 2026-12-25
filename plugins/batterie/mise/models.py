@@ -89,6 +89,14 @@ class SheetTab:
 
 
 @dataclass
+class SheetNote:
+    """The pop-up note on one cell (not a comment: no author, no thread)."""
+    tab: str
+    cell: str  # A1 name, e.g. "C4"
+    text: str
+
+
+@dataclass
 class ChartData:
     """
     A chart from a spreadsheet.
@@ -141,6 +149,9 @@ class SpreadsheetData:
 
     # Merged cell count (cells resolved by propagating top-left value)
     merged_cell_count: int = 0
+
+    # Notes on cells. None = could not be read, which is not the same as none there.
+    notes: list[SheetNote] | None = field(default_factory=list)
 
     # Warnings during extraction (empty sheets, truncation, etc.)
     warnings: list[str] = field(default_factory=list)

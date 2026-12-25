@@ -182,7 +182,7 @@ class Mise:
         tabs: list[str] | None = None,
         suggestions: str = "accepted",
         raw: bool = False,
-        thumbnails: bool = True,
+        thumbnails: bool | None = None,
         crops: bool = True,
     ) -> FetchResult | FetchError:
         """Deposit one artefact's converted content; return path + cues.
@@ -190,7 +190,7 @@ class Mise:
         Accepts Drive file ids, Gmail thread/message ids, and folder ids
         (`recursive=True` for the full tree, depth 5). The deposit folder
         layout is in the module docstring; `result.path` names it.
-        `thumbnails=False` skips page/slide thumbnail rendering, and
+        PDF page pictures need `thumbnails=True`; `False` skips slides' too, and
         `crops=False` skips PDF embedded-graphic crop extraction (plus its
         content.md anchors) — together the wall-clock levers for text-only
         corpus hydration (mise-giwawa, mise-tanoti).

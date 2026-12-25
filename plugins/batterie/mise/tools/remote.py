@@ -62,7 +62,7 @@ def search_remote(
             shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-def fetch_remote(file_id: str, base_path: str, attachment: str | None, *, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool = True, crops: bool = True) -> dict[str, Any]:
+def fetch_remote(file_id: str, base_path: str, attachment: str | None, *, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool | None = None, crops: bool = True) -> dict[str, Any]:
     """
     Remote fetch: deposit to temp dir, read content back inline, clean up.
 

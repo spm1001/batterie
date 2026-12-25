@@ -224,7 +224,7 @@ def _log_search_result(call_params: dict[str, Any], result: dict[str, Any]) -> N
 
 
 @mcp.tool(annotations=_READS_WORKSPACE)
-def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs: list[str] | None = None, recursive: bool = False, suggestions: str = "accepted", raw: bool = False, thumbnails: bool = True, crops: bool = True) -> dict[str, Any]:
+def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs: list[str] | None = None, recursive: bool = False, suggestions: str = "accepted", raw: bool = False, thumbnails: bool | None = None, crops: bool = True) -> dict[str, Any]:
     """
     Fetch content to .mise/ — auto-detects type (Drive file, Gmail thread, folder, Chat space/thread).
 
@@ -237,9 +237,10 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
     raw=True also deposits the untouched original bytes: a Gmail attachment's (with
     attachment=) or a Drive file's — an unextractable Drive binary (.sav, .zip, video)
     deposits its bytes instead of refusing. Pairs with do(create, doc_type='file',
-    file_path=...) to put a Gmail-only attachment into Drive. thumbnails=False skips page/slide thumbnail rendering;
-    crops=False skips PDF embedded-graphic crop extraction (+ its content.md
-    anchors) — the two levers for fast text-only corpus walks.
+    file_path=...) to put a Gmail-only attachment into Drive. Charts, scans and
+    pictures inside a PDF already arrive as crop_*.png, so fetch and look first;
+    thumbnails=True then adds a picture of every whole page (slow: 0.6s each), False
+    skips slides' too. crops=False skips the crops (+ their content.md anchors).
     """
     call_params: dict[str, Any] = {"file_id": file_id}
     if attachment:
@@ -252,7 +253,10 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
         call_params["suggestions"] = suggestions
     if raw:
         call_params["raw"] = True
-    call_params.update({k: False for k, v in (("thumbnails", thumbnails), ("crops", crops)) if not v})
+    if thumbnails is not None:
+        call_params["thumbnails"] = thumbnails
+    if not crops:
+        call_params["crops"] = False
 
     if _REMOTE_MODE:
         # Remote returns content inline in JSON; raw bytes can't be text-encoded,

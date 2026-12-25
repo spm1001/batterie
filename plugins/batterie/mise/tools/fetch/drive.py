@@ -30,7 +30,7 @@ from workspace import get_deposit_folder, write_content, write_figures, write_ma
 
 from .common import (
     _build_cues, _build_email_context_metadata, _deposit_pdf_thumbnails,
-    _enrich_with_comments, _write_per_tab_csvs, add_file_provenance, suggestion_cues,
+    _enrich_with_comments, _write_per_tab_csvs, deposit_sheet_notes, page_picture_cue, add_file_provenance, suggestion_cues,
     deposit_pdf_crops, is_text_file, pdf_page_fidelity,
 )
 from .decorations import build_doc_structure, build_slides_index
@@ -42,7 +42,7 @@ from .drive_restricted import refuse_if_download_restricted
 # other cross-fetcher deposit helpers — logic there, call sites here.
 
 
-def fetch_drive(file_id: str, base_path: Path | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool = True, crops: bool = True) -> FetchResult | FetchError:
+def fetch_drive(file_id: str, base_path: Path | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool | None = None, crops: bool = True) -> FetchResult | FetchError:
     """Fetch Drive file, route by type, extract content, deposit to workspace."""
     opts: dict[str, Any] = dict(base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
     metadata = get_file_metadata(file_id)
@@ -51,7 +51,7 @@ def fetch_drive(file_id: str, base_path: Path | None = None, recursive: bool = F
     return _route_drive(file_id, metadata, **opts)
 
 
-def _route_drive(file_id: str, metadata: dict[str, Any], *, base_path: Path | None, recursive: bool, tabs: list[str] | None, suggestions: str, thumbnails: bool, crops: bool) -> FetchResult | FetchError:
+def _route_drive(file_id: str, metadata: dict[str, Any], *, base_path: Path | None, recursive: bool, tabs: list[str] | None, suggestions: str, thumbnails: bool | None, crops: bool) -> FetchResult | FetchError:
     """Route by MIME type with metadata in hand. Never follows shortcuts, so a shortcut's target cannot loop."""
     refuse_if_download_restricted(file_id, metadata)  # Google won't release the bytes: teach, before asking (mise-radija)
     mime_type = metadata.get("mimeType", "")
@@ -262,6 +262,7 @@ def fetch_sheet(sheet_id: str, title: str, metadata: dict[str, Any], email_conte
 
     # Write per-tab CSVs for multi-tab spreadsheets
     tabs_info = _write_per_tab_csvs(folder, sheet_data)
+    notes = deposit_sheet_notes(folder, sheet_data)
 
     # Write chart PNGs
     chart_count = 0
@@ -288,7 +289,7 @@ def fetch_sheet(sheet_id: str, title: str, metadata: dict[str, Any], email_conte
     open_comment_count, _ = _enrich_with_comments(sheet_id, folder, surface="sheet", warnings=sheet_data.warnings)
 
     # Build manifest extras
-    extra: dict[str, Any] = {"sheet_count": len(sheet_data.sheets)}
+    extra: dict[str, Any] = {"sheet_count": len(sheet_data.sheets), **notes}
     if tabs_info:
         extra["tabs"] = tabs_info
     if sheet_data.formula_count > 0:
@@ -330,7 +331,7 @@ def fetch_sheet(sheet_id: str, title: str, metadata: dict[str, Any], email_conte
         tab_names=tab_names,
         formula_count=sheet_data.formula_count,
         merged_cell_count=sheet_data.merged_cell_count,
-    )
+    ) | notes
 
     return FetchResult(
         path=str(folder),
@@ -342,10 +343,10 @@ def fetch_sheet(sheet_id: str, title: str, metadata: dict[str, Any], email_conte
     )
 
 
-def fetch_slides(presentation_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None, thumbnails: bool = True) -> FetchResult:
+def fetch_slides(presentation_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None, thumbnails: bool | None = None) -> FetchResult:
     """Fetch Google Slides with open comments included."""
     # Selective logic in adapter skips stock photos/text-only slides
-    presentation_data = fetch_presentation(presentation_id, include_thumbnails=thumbnails)
+    presentation_data = fetch_presentation(presentation_id, include_thumbnails=thumbnails is not False)
     content = extract_slides_content(presentation_data)
 
     folder = get_deposit_folder("slides", title, presentation_id, base_path=base_path)
@@ -358,7 +359,7 @@ def fetch_slides(presentation_id: str, title: str, metadata: dict[str, Any], ema
         if slide.thumbnail_bytes:
             write_thumbnail(folder, slide.thumbnail_bytes, slide.index)
             thumbnail_count += 1
-        elif thumbnails and slide.needs_thumbnail:
+        elif thumbnails is not False and slide.needs_thumbnail:
             # Thumbnail was requested but not received
             thumbnail_failures.append(slide.index + 1)  # 1-indexed for humans
 
@@ -515,7 +516,7 @@ def fetch_video(file_id: str, title: str, metadata: dict[str, Any], email_contex
     )
 
 
-def fetch_pdf(file_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None, thumbnails: bool = True, crops: bool = True) -> FetchResult:
+def fetch_pdf(file_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None, thumbnails: bool | None = None, crops: bool = True) -> FetchResult:
     """
     Fetch PDF file with hybrid extraction strategy.
 
@@ -524,7 +525,7 @@ def fetch_pdf(file_id: str, title: str, metadata: dict[str, Any], email_context:
     graphic extraction (anchors ride result.crops, so nothing dangles).
     """
     # Extract via adapter (handles download + hybrid extraction + thumbnail rendering)
-    result = fetch_and_convert_pdf(file_id, thumbnails=thumbnails, crops=crops)
+    result = fetch_and_convert_pdf(file_id, thumbnails=bool(thumbnails), crops=crops)
 
     # Deposit to workspace (crops first — the helper anchors them into result.content)
     folder = get_deposit_folder("pdf", title, file_id, base_path=base_path)
@@ -557,7 +558,7 @@ def fetch_pdf(file_id: str, title: str, metadata: dict[str, Any], email_context:
         folder,
         warnings=result.warnings,
         email_context=email_context,
-    )
+    ) | page_picture_cue(thumbnails)
 
     return FetchResult(
         path=str(folder),
@@ -614,7 +615,8 @@ def fetch_office(file_id: str, title: str, metadata: dict[str, Any], office_type
     if result.spreadsheet_data and result.spreadsheet_data.formula_count > 0:
         formula_count = result.spreadsheet_data.formula_count
 
-    extra_office: dict[str, Any] = {}
+    notes = deposit_sheet_notes(folder, result.spreadsheet_data)
+    extra_office: dict[str, Any] = {**notes}
     if tabs_info:
         extra_office["tabs"] = tabs_info
     if formula_count:
@@ -638,7 +640,7 @@ def fetch_office(file_id: str, title: str, metadata: dict[str, Any], office_type
         email_context=email_context,
         tab_names=tab_names,
         formula_count=formula_count if formula_count else 0,
-    )
+    ) | notes
 
     return FetchResult(
         path=str(folder),

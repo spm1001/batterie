@@ -348,6 +348,9 @@ print('yes' if d.get('mcpServers') else 'no')
     # bakeoff), repo plumbing (.git/.github/.bon), the source repo's own
     # marketplace.json, and local-run hygiene (caches, venvs, deposit dirs,
     # secrets) that clean clones lack but working trees may carry.
+    # /org_map.json: mise's list of ITV departments and staff numbers. It was public from
+    # 10 Aug to 25 Dec 2026 and isn't ours to publish (Sameer: "take that stuff down").
+    # mise runs without it and just leaves out the division.
     # --delete-excluded: plugins/ is fully generated, so anything in dest
     # matching an exclude (e.g. cruft vendored before the exclude existed)
     # is stale and must go — without it, --exclude protects old cruft.
@@ -383,7 +386,7 @@ print('yes' if d.get('mcpServers') else 'no')
       --exclude .pytest_cache --exclude .mypy_cache --exclude .ruff_cache \
       --exclude .hypothesis --exclude '*.db' --exclude token.json --exclude .env \
       --exclude .gitignore --exclude .gitattributes \
-      --exclude /CHANGELOG.md --exclude /credentials.json \
+      --exclude /CHANGELOG.md --exclude /credentials.json --exclude /org_map.json \
       --exclude /jeton/tests --exclude /jeton/CHANGELOG.md \
       "$src/" "$dest/"
     # /credentials.json exclusion (bds-jasuha): the public kit binds no Google

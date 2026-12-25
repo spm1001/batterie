@@ -348,9 +348,7 @@ print('yes' if d.get('mcpServers') else 'no')
     # bakeoff), repo plumbing (.git/.github/.bon), the source repo's own
     # marketplace.json, and local-run hygiene (caches, venvs, deposit dirs,
     # secrets) that clean clones lack but working trees may carry.
-    # /org_map.json: mise's list of ITV departments and staff numbers. It was public from
-    # 10 Aug to 25 Dec 2026 and isn't ours to publish (Sameer: "take that stuff down").
-    # mise runs without it and just leaves out the division.
+    # /org_map.json is optional data for one organisation; mise runs without it.
     # --delete-excluded: plugins/ is fully generated, so anything in dest
     # matching an exclude (e.g. cruft vendored before the exclude existed)
     # is stale and must go — without it, --exclude protects old cruft.

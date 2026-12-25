@@ -16,7 +16,7 @@ from typing import Any
 _CONFIG_PATH = Path(__file__).parent / "config" / "attachment_filters.json"
 
 # Mirrors config/attachment_filters.json, and a test pins the two equal.
-# filters.py is force-included into the wheel; when the JSON is absent from
+# filters.py is listed (only-include) for the wheel; when the JSON is absent from
 # the installed layout (the packaging slip that killed glaneur.service
 # nightly from 2026-08-08, mise-ditoja), filtering degrades to these defaults
 # instead of taking down the caller's whole search with FileNotFoundError.

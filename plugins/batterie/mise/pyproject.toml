@@ -81,32 +81,38 @@ pattern = "\"version\":\\s*\"(?P<version>[^\"]+)\""
 [tool.hatch.metadata]
 allow-direct-references = true
 
-[tool.hatch.build.targets.wheel]
-packages = ["extractors", "adapters", "tools", "workspace", "mise_en_space"]
+# An editable install must hold NO copies of our files, only a pointer to this
+# folder. `force-include` copied the root modules into .venv even when editable,
+# and the copies went stale and won: `mise` died on an ImportError on 24 Dec 2026.
+# So: list files with only-include, never force-include.
+# tests/unit/test_cli.py checks the installed result.
+[tool.hatch.build]
+dev-mode-dirs = ["."]
 
-[tool.hatch.build.targets.wheel.force-include]
-"markdown_import.py" = "markdown_import.py"
-"models.py" = "models.py"
-"logging_config.py" = "logging_config.py"
-"retry.py" = "retry.py"
-"oauth_config.py" = "oauth_config.py"
-"auth.py" = "auth.py"
-"cli.py" = "cli.py"
-# Everything below completes the wheel for library consumers (glaneur
-# imports adapters/extractors, whose closure reaches these root modules).
-"cues_util.py" = "cues_util.py"
-# adapters/gmail_browser.py and adapters/cdp.py import this root module, so
-# wheel consumers reaching either adapter need it (the mise-ditoja class).
-"async_bridge.py" = "async_bridge.py"
-"filters.py" = "filters.py"
-# filters.py's data file — without it, wheel consumers die on the first
-# non-empty attachment list (mise-ditoja; glaneur.service, nightly from
-# 2026-08-08). get_filter_config() also carries a built-in fallback now,
-# but the shipped file is what keeps the JSON the single tunable.
-"config/attachment_filters.json" = "config/attachment_filters.json"
-"html_convert.py" = "html_convert.py"
-"token_store.py" = "token_store.py"
-"validation.py" = "validation.py"
+[tool.hatch.build.targets.wheel]
+# Everything a library consumer (glaneur) can reach has to be here: a missing root
+# module or data file kills it at import or on first use (mise-dopufo, mise-ditoja).
+only-include = [
+    "extractors",
+    "adapters",
+    "tools",
+    "workspace",
+    "mise_en_space",
+    "async_bridge.py",
+    "auth.py",
+    "cli.py",
+    "cues_util.py",
+    "filters.py",
+    "config/attachment_filters.json",
+    "html_convert.py",
+    "logging_config.py",
+    "markdown_import.py",
+    "models.py",
+    "oauth_config.py",
+    "retry.py",
+    "token_store.py",
+    "validation.py",
+]
 
 [tool.ruff]
 line-length = 100

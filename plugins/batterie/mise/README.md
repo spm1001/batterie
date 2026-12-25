@@ -51,6 +51,7 @@ For agents without MCP support — search and fetch in full, plus `create` (the 
 mise search "quarterly reports"
 mise search "from:alice budget" --sources gmail
 mise fetch 1abc123def456
+mise get "https://www.googleapis.com/drive/v3/about?fields=user"   # raw, signed-in, read-only
 mise create "Title" --content "# Markdown content"
 ```
 

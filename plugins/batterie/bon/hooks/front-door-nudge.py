@@ -156,6 +156,18 @@ def is_front_door(cwd: str, home: Path | None = None) -> bool:
 DESKTOP_ENTRYPOINTS = ("claude-desktop", "ssh-remote")
 
 
+def has_front_door_skill() -> bool:
+    """Has this person installed an `opener` skill, which is what makes a chat a front door?
+
+    Without one, the reminder is noise: until Dec 2026 anyone using the desktop app outside a
+    project was told that "the aboyeur sends artefact work to a worker chat" for writing a poster.
+    """
+    home = Path(os.environ.get("BATTERIE_NUDGE_HOME") or Path.home())
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    return any(True for where in ("skills", "plugins/cache/*/*/*/skills")
+               for _ in config.glob(where + "/opener/SKILL.md"))
+
+
 def launch_route() -> str | None:
     """Why this session can hand work over cheaply, or None (headless, a robot, no launcher).
 
@@ -272,7 +284,7 @@ def threshold() -> int:
 def fresh_state(cwd: str) -> dict:
     forced = os.environ.get("BATTERIE_FRONT_DOOR") in ("0", "1")
     route = launch_route()
-    front = is_front_door(cwd) and (forced or route is not None)
+    front = is_front_door(cwd) and (forced or (route is not None and has_front_door_skill()))
     return {"front_door": front, "route": route, "cwd": cwd, "errand": False,
             "prompts": 0, "count": 0, "next_fire": threshold(), "art_fired": False, "closing": False,
             "turn_handovers": 0, "turn_fires": 0}
@@ -412,6 +424,12 @@ def self_test() -> int:
         os.environ.pop("BATTERIE_FRONT_DOOR", None)
         home = Path(td) / "home"
         os.environ["BATTERIE_NUDGE_HOME"] = str(home)
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        check("no opener skill, no front door", has_front_door_skill(), False)
+        opener = home / ".claude/plugins/cache/kit/kit/1.0/skills/opener"
+        opener.mkdir(parents=True)
+        (opener / "SKILL.md").write_text("x")
+        check("an installed opener skill makes one", has_front_door_skill(), True)
         for d in ("projects/mit-projects/lantern", "projects/mit-projects/other", "projects/scratch/2026-x",
                   "repos/o/r1/src", "repos/o/r2", "deep/plain"):
             (home / d).mkdir(parents=True)

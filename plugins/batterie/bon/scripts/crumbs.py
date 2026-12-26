@@ -44,7 +44,7 @@ HOME = Path(os.environ.get("HOME", str(Path.home())))
 CONFIG_DIRS = [HOME / ".claude", HOME / ".claude-commis", HOME / ".claude-credits"]
 # ~/knowledge (the kgs) and ~/projects (project repos) are the atelier layout
 # of 8 Nov 2026; a root that does not exist is skipped.
-HANDOFF_ROOTS = [HOME / "repos", HOME / "knowledge", HOME / "projects", HOME / "notes", HOME / ".bon"]
+HANDOFF_ROOTS = [HOME / n for n in ("repos", "knowledge", "projects", "notes", "code", "src", "dev", "Developer", "work", "git", "workspace", ".bon")]
 PRUNE = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache"}
 SKIP_PROJECT_DIRS = {"-home-modha--local-state-stop-judge"}
 
@@ -606,6 +606,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="show every crumb")
     ap.add_argument("--within", help="only sessions whose cwd is this directory or below it")
     ap.add_argument("--json", action="store_true", help="machine-readable list")
+    ap.add_argument("--if-kept", action="store_true",
+                    help="say nothing on a machine where nobody keeps handoffs: every chat would look unclosed")
     ap.add_argument("--dismiss", nargs="+", metavar="ID", help="stop showing these sessions")
     ap.add_argument("--refresh-dirs", action="store_true",
                     help="re-walk for handoffs/ dirs and rewrite the cache (run detached when stale)")
@@ -619,6 +621,8 @@ def main(argv: list[str] | None = None) -> int:
         return dismiss(args.dismiss)
     within = os.path.realpath(args.within) if args.within else None
     crumbs = scan(args.days, args.quiet_min, within)
+    if crumbs and args.if_kept and not handoff_dirs():
+        crumbs = []
     if args.json:
         json.dump(crumbs, sys.stdout, indent=2)
         print()

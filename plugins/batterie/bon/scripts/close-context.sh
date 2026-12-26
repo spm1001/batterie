@@ -546,6 +546,17 @@ if [ "${HANDOFF_MIGRATED_FAILED:-0}" -eq 1 ]; then
     echo "HANDOFF_MIGRATE_INCOMPLETE=true"
 fi
 
+# A git repo with no board and no handoffs/ yet: start one at its root, which is
+# where the next session in this repo looks. It used to go to ~/.bon/handoffs,
+# which a session here reads only as other people's news, so "carry on tomorrow"
+# was lost (measured on a stranger's machine, Dec 2026).
+if [ -z "$HANDOFF_DIR" ] && [ "$HANDOFF_DIR_SOURCE" != "ambiguous" ] \
+    && REPO_ROOT=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) && [ "$REPO_ROOT" != "$(cd "$HOME" && pwd -P)" ] \
+    && [ "$REPO_ROOT" != "$(cd "$HOME/.claude" 2>/dev/null && pwd -P)" ]; then
+    HANDOFF_DIR="$REPO_ROOT/handoffs"
+    HANDOFF_DIR_SOURCE="repo-root"
+fi
+
 # Fallback: global bon handoffs (never legacy ~/.claude/handoffs/). Named
 # rather than silent — a handoff landing outside every repo never syncs, so
 # /close has to know it took this branch. (Not on the ambiguous branch: that

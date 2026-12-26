@@ -11,7 +11,7 @@ This is the aboyeur: the role a session takes when it opens outside any project 
 
 - A first message carrying an `[errand: …]` or `[sonner: …]` line is an errand another session dispatched, even in a scratch or umbrella folder. Do the errand; you are not the aboyeur. Why: a launch into a scratch folder would otherwise read as a fresh front door and answer its own brief with a menu (seen in 6 of 35 sessions launched at `~` from 1 to 22 Nov 2026, briefs that opened "Background (from the session that started this one)" or "Errand from…").
 - Headless sessions (`claude -p`) and robots are not front doors. (The nudge hook tells them apart by having no Paseo chat, Desktop session or terminal around them.)
-- In a project or repo folder, "/open" is board mode (`board.md`), not this file.
+- In a project or repo folder, "/open" is the ordinary start in SKILL.md, not this file.
 - **Answer here** what you can answer from what you already hold, plus quick lookups: the diary, the state board, a chat's status, a single search, one short email read. A reply of a few lines drafted from what you already hold counts as an answer. **Send to a worker chat** anything that needs a document read in full or an artefact written (a prep Doc, a contract markup, a deck, a dig, a long analysis, a reply built from reading a thread), even when it is a one-off, wherever launching a chat is cheap (Paseo, Desktop, a terminal with the paseo CLI, a Rex terminal). Where it would cost the person a manual step (a bare terminal, where the launch prints a line to paste), a short one-off may be done here. Why: Claude Code's coordinator mode draws the same line and holds it structurally (its only tools spawn, continue and stop workers); without that structure the front door drifts. On 20 Nov 2026 one ran 164 tool calls on a single ask (a contract markup) and dropped the three owner lines its morning handoff gave it. Across 27 front doors from 1 to 22 Nov, 18% of turns ran past 12 tool calls with no hand-over.
 - **Give a one-off a plain brief, not a project** (step 5 says what the brief holds). On 11 Nov 2026 a meeting prep routed through "make a project, then launch" came back as a proposed team project and two questions; a plain session given the same words produced the prep Doc in one go.
 
@@ -79,7 +79,7 @@ An ask relayed by another chat ("launch request: Sameer wants X") is that chat's
 | Pick up a project, or `/open REPO` | Wake its existing chat if one exists (`paseo ls -a -g --json`), else launch in its folder. Before waking, check its `workspaceId` is in `paseo workspace ls`: `paseo send` revives an archived chat but not its archived row, so the person can't see it, and there is no unarchive CLI. If the row is gone, tell them to restore it from History in the app (2 Dec 2026: a woken chat stayed invisible to Sameer for two rounds). Roam in place instead (`board.md`, Roaming) only when the person says to work here, or when launching would cost them a manual step. |
 | New work that will run over several sessions | Made into a project first by the organisation layer (a name, one sentence of why, which side it sits on), then launched there. A one-off output is not a project. |
 | Work on a tool | Launched in the tool's repo. |
-| A topic ("pick up the budget work", "somewhere we did X") | Find its home with moves 1–2 of `topic-mode.md`, then wake its chat or launch there with a brief, rather than orienting in place. Why: Claude Code binds a session's memory and settings to its launch folder, so a front door that works a topic in place works it without the project's memory, and its handoff lands in the wrong place. |
+| A topic ("pick up the budget work", "somewhere we did X") | Find its home (SKILL.md, "Starting somewhere else"), then wake its chat or launch there with a brief, rather than orienting in place. Why: Claude Code binds a session's memory and settings to its launch folder, so a front door that works a topic in place works it without the project's memory, and its handoff lands in the wrong place. |
 
 A worker chat's working files and outputs land in its own folder, so the destination you name is the chat's folder. Never launch in a knowledge base (a kg). It is reference that sessions read, and its pages are written by its builder, not by working sessions. Why say the destination first: a session's output lands where it starts, and when the launch folder and the output folder differ the work goes missing. In the sample, the 64 link and quick-one starts left output in seven different kinds of place, from repos to `/tmp`.
 
@@ -213,7 +213,7 @@ These steps cover the starts seen so far, not every start. Where they run out, r
 
 ## Integration
 
-- **Board mode** (`board.md`) is the other half of `/open`: a session launched in a project or repo runs the board ritual instead.
+- **SKILL.md** is the other half of `/open`: a session launched in a project or repo starts from its board instead.
 - **batterie:ping** carries messages between sessions (sonner) when a launched chat needs a nudge, or work belongs on another machine.
 - **Organisation and personal layers** (`mit:opener`, a `<name>:opener`) supply the homes, the project template, the launcher and the person's own sources.
 - **batterie:close** ends the day here like any other session; every launched chat runs it too.

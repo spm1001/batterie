@@ -563,25 +563,26 @@ if [ -n "$DIARY_LINES" ]; then
     # No board here, so no baton: these are other sessions' closes, offered as
     # suggestions the user can ignore (bon-babano; Sameer 2026-10-20: "a
     # proactive set of suggestions - I can always ignore them").
-    echo "Recent threads from the office diary ($GLOBAL_HANDOFFS), newest first — other sessions' work, not necessarily this one's:"
+    echo "Recent sessions outside any project ($GLOBAL_HANDOFFS), newest first. Other sessions' work, not necessarily this one's:"
     printf '%s' "$DIARY_LINES"
     echo ""
 fi
 
 # --- 2a. Crumbs: unclosed sessions (bon-cedeze) ---
 # Last week's sessions with two or more human messages, no handoff, not
-# running, not dismissed — shown so Sameer can decide; nothing is drafted.
+# running, not dismissed — shown so the person can decide; nothing is drafted.
 # A launch outside any git repo (~, a phone or Paseo chat) sees every repo's
 # (newest 5, then a +N more line); a
 # repo launch sees only sessions that ran inside that repo, at most 3 so the
 # block cannot push the board out of the ~2KB preview. --read-only (the
 # roaming collector) never shows them. Silent when there are none; a scanner
-# failure says so in one line rather than vanishing.
-if [ "$READ_ONLY" -eq 0 ] && [ -f "$SCRIPT_DIR/crumbs.py" ]; then
-    CRUMB_TOP=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || true)
+# failure says so in one line rather than vanishing. And only where handoffs are
+# kept: to someone who never closes, every ordinary chat would look unclosed.
+CRUMB_TOP=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || true)
+if [ "$READ_ONLY" -eq 0 ] && { [ -z "$CRUMB_TOP" ] || [ -n "$OWN_DIRS" ]; } && [ -f "$SCRIPT_DIR/crumbs.py" ]; then
     CRUMB_RC=0
     # ${X:+...} rather than an array: an empty "${arr[@]}" dies under set -u on macOS bash 3.2
-    CRUMB_LINES=$(python3 "$SCRIPT_DIR/crumbs.py" ${CRUMB_TOP:+--within "$CRUMB_TOP" --max 3} 2>/dev/null) || CRUMB_RC=$?
+    CRUMB_LINES=$(python3 "$SCRIPT_DIR/crumbs.py" --if-kept ${CRUMB_TOP:+--within "$CRUMB_TOP" --max 3} 2>/dev/null) || CRUMB_RC=$?
     if [ "$CRUMB_RC" -ne 0 ]; then
         echo "Unclosed-sessions scan failed (exit $CRUMB_RC) — run: python3 $SCRIPT_DIR/crumbs.py"
         echo ""
@@ -596,7 +597,7 @@ if [ -n "$UNPROCESSED_PATHS" ]; then
     if [ "$READ_ONLY" -eq 1 ]; then
         echo "Unprocessed handoffs ($UNPROCESSED_COUNT) — oldest first; processing remains pending:"
     else
-        echo "Unprocessed handoffs ($UNPROCESSED_COUNT) — sweep oldest-first before draw-down, tick each ledger line:"
+        echo "Unprocessed handoffs ($UNPROCESSED_COUNT) — read them oldest first, before starting work (the open skill says how):"
     fi
     printf '%s\n' "$UNPROCESSED_PATHS" | sed -n "1,${UNPROCESSED_MAX}p" | while IFS= read -r p; do
         echo "  UNPROCESSED=$p"

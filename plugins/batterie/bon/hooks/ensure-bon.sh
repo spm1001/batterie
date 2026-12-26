@@ -56,7 +56,9 @@ fi
 # expected number — the old hook claimed the plugin.json version without
 # checking, and misreported every session (bds-zelowe).
 if ! command -v bon &>/dev/null; then
-    if uv tool install "$INSTALL_SRC" --force --reinstall --no-cache >"$UPDATE_LOG" 2>&1; then
+    if ! command -v uv &>/dev/null; then
+        ISSUES="${ISSUES}• the bon command isn't installed, because it needs uv (https://docs.astral.sh/uv/getting-started/installation/). Once uv is there, a new session installs bon. Mention this only if the user wants something bon does.\n"
+    elif uv tool install "$INSTALL_SRC" --force --reinstall --no-cache >"$UPDATE_LOG" 2>&1; then
         LANDED=$(bon --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
         FIXED="${FIXED}• bon CLI installed (v${LANDED})\n"
     else
@@ -85,6 +87,7 @@ fi
 
 # Silent exit if nothing happened
 [ -z "$FIXED" ] && [ -z "$ISSUES" ] && exit 0
+command -v python3 &>/dev/null || exit 0
 
 # Report
 MSG=""

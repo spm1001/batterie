@@ -56,7 +56,7 @@ incremental updates. Merge content blocks by `message.id`, dedup
 
 Measured 2026-08-26 over 6,347 sessions and ~499k assistant entries: exactly those two shapes, no third. Five things to hold, four of them learned the hard way:
 
-- **`'other'`, not `'anthropic-api'`.** This corpus contains no Bedrock or Foundry traffic, so what those stamp is unmeasured. On an estate that uses them, a bare `req_` may not mean the Anthropic API.
+- **`'other'`, not `'anthropic-api'`.** This corpus contains no Bedrock or Foundry traffic, so what those stamp is unmeasured. Where those are used, a bare `req_` may not mean the Anthropic API.
 - **Count distinct `requestId`s, not entries.** CC streams one response across several entries sharing a `message.id` *and* a `requestId`; counting lines reports three requests where one was made.
 - **No `requestId` is not a lane.** Local and synthetic responses (`model: "<synthetic>"`) carry none — that means no API request was made, not that some other provider served it. ~2,600 such entries in this corpus.
 - **The repo is NOT a proxy for the lane, however much it looks like one.** Tempting control, and it fails: the three repos here carrying gitignored Vertex billing pins measure 0%, 31% and 73% Vertex, because the pins landed only days before the census and different wrappers get used in the same directory. Ground truth comes from `claude-whoami` (which names the route *and* the transcript) or from a probe against the provider, not from `cwd`.
@@ -112,11 +112,11 @@ Then add `select(.type=="assistant" and .message.stop_reason=="refusal")` for th
 
 ### user entries (TRIPLE DUTY)
 
-The `user` type serves several purposes, and the human arrives in more than one shape. **Prefer `deglacer --entries --kind human FILE` (or `--summary`)**, which applies every rule below; hand-rolled jq is where these get missed. Measured 2026-12-13 over tube's newest 600 sessions (CC up to 2.1.346):
+The `user` type serves several purposes, and the human arrives in more than one shape. **Prefer `deglacer --entries --kind human FILE` (or `--summary`)**, which applies every rule below; hand-rolled jq is where these get missed. Measured 2026-12-13 over one computer's newest 600 sessions (CC up to 2.1.346):
 
 | Subtype | How to detect | Content shape |
 |---------|--------------|---------------|
-| Human, typed or SDK | not `isMeta`, no `toolUseResult`; `promptSource` is `typed`, `sdk`, `queued` … | **String, or an array of `{type:"text"}` blocks** (plus `{type:"image"}` for a paste). Paseo and other SDK clients send the array: 551 of 1,483 human turns |
+| Human, typed or SDK | not `isMeta`, no `toolUseResult`; `promptSource` is `typed`, `sdk`, `queued` … | **String, or an array of `{type:"text"}` blocks** (plus `{type:"image"}` for a paste). SDK clients send the array: 551 of 1,483 human turns |
 | Human slash command | text starting `<command-message>` / `<command-name>`; **no `permissionMode`, no `promptSource`** | Tags: `<command-name>/bon:open</command-name>` + optional `<command-args>`. Usually a string, occasionally a text-block array (65 of 5,375 across all history, mostly `/exit`) |
 | Tool result | Has `toolUseResult` | Array of `{type: "tool_result"}` |
 | Skill/system injection | `isMeta: true` | Array of `{type: "text"}` |
@@ -136,7 +136,7 @@ The `user` type serves several purposes, and the human arrives in more than one 
 }
 ```
 
-**Human message (SDK / Paseo):**
+**Human message (SDK):**
 ```json
 {
   "type": "user",
@@ -208,13 +208,13 @@ jq -r 'select(.type=="assistant" and .requestId and .message.usage.cache_creatio
      .requestId] | @tsv' "$S.jsonl" "$S"/subagents/*.jsonl | sort -u | cut -f1,2 | sort | uniq -c
 ```
 
-`sort -u` on the request id is the per-request dedupe (input and cache figures are stable within a request; only output streams). Two traps. **TTL is a property of each request, not of the session**: a reload or a billing-route change mid-session moves it, so never label a session by its first request. **And cache reads are nearly all of real input**: in one 13 Dec session, 62.7M of 63.1M input tokens were `cache_read_input_tokens`, so a cost estimate from `input_tokens` alone is wrong by orders of magnitude. Whether a 1-hour TTL pays is a question about one estate's traffic and current prices; work it out from these fields when asked rather than quoting an old verdict.
+`sort -u` on the request id is the per-request dedupe (input and cache figures are stable within a request; only output streams). Two traps. **TTL is a property of each request, not of the session**: a reload or a billing-route change mid-session moves it, so never label a session by its first request. **And cache reads are nearly all of real input**: in one 13 Dec session, 62.7M of 63.1M input tokens were `cache_read_input_tokens`, so a cost estimate from `input_tokens` alone is wrong by orders of magnitude. Whether a 1-hour TTL pays is a question about one person's traffic and current prices; work it out from these fields when asked rather than quoting an old verdict.
 
 ### What the session cost, by CC's own account — `cost-state`
 
 **`cost-state` is CC's own running bill for the session**, so it answers "what did this cost" without the token arithmetic above. No `timestamp`, no `uuid`. Keys: `totalCostUSD`, `modelUsage` (keyed by model id, with `[1m]` variants as separate keys; each value `{inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD}`, plus `thinkingTokens` and `cacheCreationEphemeral1hInputTokens` / `…5mInputTokens` on newer CC), `hasUnknownModelCost`, `totalAPIDuration`, `totalAPIDurationWithoutRetries`, `totalToolDuration`, `totalDuration`, `totalLinesAdded`, `totalLinesRemoved`, `startTime` (epoch ms), `sessionId`. **`deglacer --stats FILE` prints it**, scope included.
 
-Measured 13 Dec 2026 over tube's 11,040 main transcripts: 3,262 carry it, first seen Aug 2026; of main sessions started since 1 Oct 2026, 2,142 of 2,154. **Never in a subagent file.** A live session may not have one yet. Vertex-lane sessions populate it, and on two `claude -p` runs `totalCostUSD` matched the stream's `total_cost_usd` to the last digit (28 Sep 2026).
+Measured 13 Dec 2026 over one computer's 11,040 main transcripts: 3,262 carry it, first seen Aug 2026; of main sessions started since 1 Oct 2026, 2,142 of 2,154. **Never in a subagent file.** A live session may not have one yet. Vertex-lane sessions populate it, and on two `claude -p` runs `totalCostUSD` matched the stream's `total_cost_usd` to the last digit (28 Sep 2026).
 
 ```bash
 jq -c 'select(.type=="cost-state")' FILE.jsonl | tail -1 \
@@ -229,10 +229,10 @@ Three traps, each a way to quote a confidently wrong number:
 
 ### Resumed, continued and forked sessions: the same lines in two files
 
-**A session continued, resumed into a new id or forked gets a new file that replays the earlier one's lines**, so anything you total across files can count that history twice. Measured 13 Dec 2026 on tube: 51 pairs of different session ids sharing entries, up to 287 shared entries in a pair (dated Dec 2025 to Oct 2026).
+**A session continued, resumed into a new id or forked gets a new file that replays the earlier one's lines**, so anything you total across files can count that history twice. Measured 13 Dec 2026 on one computer: 51 pairs of different session ids sharing entries, up to 287 shared entries in a pair (dated Dec 2025 to Oct 2026).
 
 - **A replayed line keeps `uuid`, `parentUuid`, `requestId`, `message.id` and `timestamp`.** Only `sessionId` is rewritten to the new session's id. `sessionKind` sometimes differs too, but only because one side was a background (`bg`) session, so it marks nothing. **No field inside the new file marks a line as replayed**: the tell is that its `uuid` also appears in another file. The old file sometimes carries a `continued-in` entry naming the new id (3 across history).
-- **Tokens double per file.** `deglacer --stats` on a continuation counts the replayed requests as its own: one continuation on tube carried 289,895 replayed output tokens against 48,049 of its own. To total across sessions, read every file's entries together and dedupe by `requestId` once, across files as well as within them.
+- **Tokens double per file.** `deglacer --stats` on a continuation counts the replayed requests as its own: one continuation carried 289,895 replayed output tokens against 48,049 of its own. To total across sessions, read every file's entries together and dedupe by `requestId` once, across files as well as within them.
 - **`cost-state` carries the earlier session's spend forward.** The continuation keeps the original's `startTime` and its `totalCostUSD` includes the original's: $314.64 in the first file, $381.89 in its continuation (Sep 2026). To total cost across sessions, group the last `cost-state` of each file by `startTime` and take the largest in each group:
 
 ```bash
@@ -240,7 +240,7 @@ for f in FILES…; do jq -c 'select(.type=="cost-state") | {startTime, totalCost
   | jq -s 'group_by(.startTime) | map(max_by(.totalCostUSD).totalCostUSD) | add'
 ```
 
-- **`deglacer --search` indexes a replayed turn once** (0.8.0): matched on its `uuid` or `message.id`, kept under whichever session was indexed first. Two copies of one session under two paths (a Mac and a tube tree) share a session id and were already one result.
+- **`deglacer --search` indexes a replayed turn once** (0.8.0): matched on its `uuid` or `message.id`, kept under whichever session was indexed first. Two copies of one session under two paths (copied from another computer) share a session id and were already one result.
 
 ### Checking the parser still fits — `deglacer --doctor`
 

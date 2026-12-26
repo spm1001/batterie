@@ -1,27 +1,9 @@
-# Bon — Instruction Shard
+# bon: a to-do list that lives with the project
 
-Auto-loaded via `~/.claude/rules/bon.md`. Only what has to be known before a skill loads; `/open` and `/close` carry the rest.
+Some projects keep a *board* in a `.bon/` folder: what's wanted, the steps, and notes from earlier sessions. The start of the session shows it if there is one.
 
-**Invoke `Skill(open)` at session start and before any bon command.** In a repo with `.bon/` it runs the board ritual; outside any project or repo it runs the day's front door. End with `/close`.
-
-**Check a brief for staleness before executing it.** The open skill's `references/board.md` ("Three legs of staleness") has the method: three commands.
-
-**When a skill or tool fails during real work, file a Field Report bon in the repo that owns it.** Look for an existing one first (`bon list | grep -i "field report"`), and if there is one, add the sighting: `bon edit ID --append-how "SEEN AGAIN <date>, <host>: <what happened>"`.
-
-| Your Default | What I Need |
-|-------------|-------------|
-| EnterPlanMode, plan files | `batterie:lay-out` — understanding.md plus a bon hierarchy, before execution |
-| TodoWrite for work tracking | Bon for anything that outlives the session; TodoWrite is fine for in-session checklists |
-
-| Say This | Not This |
-|----------|----------|
-| Desired Outcome | Epic, User Story |
-| Next Action | Task, Ticket |
-| Waiting For | Blocked, Blocker |
-| Someday/Maybe | Backlog |
-
-Frame outcomes as achievements, past tense with the "so what": "Taught Claude to generate charts", not "Create chart generation skill".
-
-**A commit doing work tracked by a bon cites it**, trailing `(bon-ID)` in the subject or body: `fix(close): resolve session id from env (bon-casovo)`. Untracked work commits normally; don't invent an item to have an ID.
-
-**bon commits and pushes its own board changes — never `git add .bon` yourself.** The write lands on whichever branch is checked out, so check the branch first if it must reach `main`.
+- **There's a board, and you're about to work on the project:** load the `open` skill first, and before any `bon` command. It covers the notes left for you and how to keep the board true. Put plans on the board rather than in a plan file (`lay-out` skill).
+- **There's no board:** just do what's asked, and don't bring bon up. If the user wants work tracked or picked up another day, `lay-out` starts one.
+- **They're wrapping up, or want to carry on later:** the `close` skill.
+- **A greeting, a question or a small fix needs none of this.** If a skill or command here is refused, carry on without it, and mention it only if it stopped you doing what was asked.
+- When a commit does work that's on the board, put the item's id in the message: `Fix the closing time (shop-bamuti)`. bon commits and pushes the board itself.

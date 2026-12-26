@@ -1,83 +1,52 @@
 ---
 name: open
 description: >
-  Opens every session: in a repo, orients on its bon board and draws down the next step;
-  outside any project, runs the day's front door (quick asks answered, the rest launched as
-  briefed chats). Required first at session start, on /open, and before any bon command.
-  Triggers on '/open', '/open REPO', 'hi', 'next action', 'close the unclosed sessions'.
-allowed-tools:
-  - "Bash(bon:*)"
-  - Read
-  - Glob
-  - Edit
-  - Write
+  Opens a project's bon board: the notes the last session left, what's ready to do, and how
+  to keep the list true. Load BEFORE any bon command, and when starting work in a folder with
+  a .bon/ board. Triggers on '/open', '/open PROJECT', 'next action', 'what should I work on',
+  'where were we', 'add it to the board', 'mark that done'.
 ---
 
-# Open
+# Open: start where the last session stopped
 
-Every session starts here, and bon holds the whole session lifecycle: `/open`, the work on the board, `/close`. Good work looks like this: within a reply or two the session knows where it stands. Either it is on a board, oriented, with the next action drawn down, or it is the front door of the day, with the person's ask answered or running in a titled chat in the folder where it belongs.
+A bon board is a project's to-do list, kept in `.bon/` beside the work. **Outcomes** are results somebody wants. **Actions** are the steps towards them. `/close` ends a session by leaving a note for the next one (a *handoff*), and this skill picks both up.
 
-The detail lives in one reference file per mode, so a launch reads only its own: the board ritual and the front door together run to about 65 KB, and neither needs the other.
+**Already open, and only here to change an item?** Go straight to `references/commands.md`. Read it before your first `bon new`, `bon edit` or `bon wait`.
 
-## When to Use: pick the mode
+## Starting
 
-Decide from the launch folder and the first message. First match wins:
+The session start printed what it found: outcomes, and lines like `HANDOFF=`. If that's been cut short, read the file it names.
 
-| When | Mode | Read |
-|---|---|---|
-| Already oriented this session, and loaded now for a bon verb (`new`, `edit`, `done`…) | **No new mode**: carry on where you are | `references/commands.md` only |
-| The first message carries an `[errand: …]` or `[sonner: …]` line | **An errand** another session dispatched: do it, and never take the front door, wherever you launched. In a repo, run board mode's steps 0, 3 and 6 (site line, board fetch and hierarchy, breadcrumb, read the room) and draw down any card the errand names; skip the handoff sweep and the direction pick unless the errand asks, because the session that sent you may be sweeping the same repo | `references/board.md` when in a repo |
-| "quick one", "a random little thing", a one-off question | **Escape lane**: skip the ritual, write no breadcrumb, just do it. If it ends in a close, the office diary is the right place for it | nothing |
-| An interactive session launched outside any work home | **Front door**: you are the aboyeur. A menu on a bare start, each errand launched in the folder it belongs to, the day's list kept | `references/front-door.md`, then any layers (below) |
-| `/open TARGET`, where TARGET is a path or matches one repo | **Board mode, roaming**: the ritual run against TARGET. At the front door, launching or waking a chat in TARGET comes first (its row in `front-door.md`'s routing table); roam in place only when the person says to work here, or when launching would cost them a manual step (a bare terminal with no launcher) | `references/board.md`, section Roaming |
-| A topic ask inside a work home ("/open on the budget work", "somewhere we did X") | **Topic mode**: find where the subject lives, then run the ritual on that board | `references/topic-mode.md`, then `references/board.md` |
-| Launched in a project or repo | **Board mode** | `references/board.md` |
+1. **Read the notes.** That's every `UNPROCESSED=` file, oldest first, or the `HANDOFF=` one if there are none. For each `UNPROCESSED=` file:
+   - Work what's under "For Claudes to come" into the project's `understanding.md` (the `UNDERSTANDING=` path). Rewrite the page so it reads as one; don't add to the end.
+   - "Candidates" are board changes that session couldn't make. Make the ones that are still right, say which you dropped, and add `(minted YYYY-MM-DD)` to the heading to show it's been dealt with.
+   - Then tick its line in that folder's `LEDGER.md`: `- [x] … (processed YYYY-MM-DD)`. If it has no line, add a ticked one. Keep the file.
+   - Commit those edits when you've been through them (`Take in the notes up to 18 December`), or someone else will do it all again.
 
-**A work home** is a project folder or a repo, or anything inside one. Everywhere else is the front door: the home folder (`$HOME`), an umbrella folder holding projects or repos (`~/projects`, `~/repos`), scratch, `/tmp`. A knowledge base (a kg) is reference, never a work home, even when it is a repo: a session launched in one takes the front door. A machine's own guidance may name its homes more exactly. Why everywhere else and not just `$HOME`: a desktop app or phone often opens a session one level up, and a missed front door costs more than a spurious one (the missed session drifts with no home and writes its memory where nobody reads it; a spurious menu costs one line to wave off).
+   If the user is waiting and there's a pile, read the newest, do what they asked, and say how many are left.
+2. **Look at the board.** In a shared repo with nothing uncommitted, `git pull --ff-only` first, or you'll miss what others did. Then `bon list`. Write the relevant part in your reply: users often can't see command output.
+3. **Say what you'd do next, and why.** If they've already said what they want, start on that.
 
-**Not front doors:** headless runs (`claude -p`) and robots, and any session whose first message is an errand. A topic ask *outside* a work home is the front door's: it finds the home and launches a chat there rather than working in place, because Claude Code binds memory and settings to the launch folder.
+## Doing an item
 
-**Before any bon CLI write** in any mode (`new`, `edit`, `done`, `wait`, `move`…), read `references/commands.md`: the brief's fields, JSON stdin, the append verbs and the command list. The rules that bite hardest, so they hold even before that read:
+- **`bon show ID` first.** It may be out of date: check that the files it names exist, read the end of "how" for later notes, and see whether another item covers it. If it's wrong, say so and correct it.
+- **`bon work ID`** turns its numbered steps into a checklist, and `bon step` ticks one off. The last step marks the whole item done, unless you add `--no-complete`. A `Baton:` line names the last note about this item: read that first.
+- **If `bon work` is refused, it says why.** If another session in this folder has something in progress, leave theirs alone.
+- **If the user says something's finished, mark it done.** Say so if what you can see disagrees, but it's their call.
+- **`bon done ID --note "what happened"`**. Anything that was waiting for it becomes ready.
+- **`bon wait ID "supplier's statement, due 5 January"`** when it's in someone else's hands.
 
-- Pipe JSON to `bon new` and `bon edit` for anything with `--how`, quotes, backticks or more than three steps. Flag quoting mangles briefs silently.
-- Add to a field with `--append-how` (and `--append-why`, `-what`, `-done`, `-note`), never by reading the field and writing it back: a misfire replaces the whole field.
-- Create items one at a time, never in parallel tool calls: one failure cancels its siblings.
-- `bon show ID` before acting on an id from a handoff or memory; it may be done or archived.
-- Leave `--badly` (the falsifier) absent when you file an item: the human writes it.
+**bon commits every change at once, and pushes it if the branch has a remote**, so other people on the project see it. Tell the user the first time. Two exceptions: a new board isn't shared until somebody commits `.bon/` once, and while there are commits of yours waiting to be pushed, board changes wait with them.
 
-## Boundaries
+## Starting somewhere else
 
-- Ending a session is `batterie:close`; planning multi-session work is `batterie:lay-out`; the stocktake across every board is `batterie:bon-review`. This skill opens, routes and carries the CLI conventions.
-- The front door does no project work itself: anything that needs a document read in full or an artefact written goes to a launched chat (`references/front-door.md`, Boundaries).
+- **`/open NAME`**: go to that project's folder and do the same there. If two match, ask. Nothing was printed for it at the start, so read its `CLAUDE.md`, `understanding.md` and `handoffs/` yourself, and `cd` there in every command: bon uses the board of the folder you're in.
+- **A subject rather than a project** ("the invoices thing"): look in the boards, the `handoffs/LEDGER.md` files, then past chats (`transcripts` skill). Say where you found it, then open that project.
+- **Outside any project** ("what should I do today?"): find the boards, for example `find ~/projects ~/repos ~/code -maxdepth 5 -name .bon -type d 2>/dev/null`, and answer from them and from any notes nearby. If a skill in your list calls itself a layer on this skill's *front door*, read `references/front-door.md`, then load that skill and follow it instead.
+- **A message with an `[errand: …]` or `[sonner: …]` line** came from another session. Do that job and skip the tour.
 
-## Rules in every mode
+## If something's missing
 
-- **Say where you are on line one.** In board mode: "Site: bon (launched here)", or the room and how you found it. At the front door the chat gets a dated name instead. Orienting on the wrong board fails silently, so a tie between two homes is the one case to ask about; otherwise infer, state and proceed.
-- **Declare the orientation when you commit to a board**, and again when you draw down a card on a different board: the breadcrumb in `board.md` step 3, which `/close` and the statusline read. **A dispatched subagent never writes it**: it inherits its parent's session id, so its write would overwrite the parent's with a confident lie.
-- **Never resume, close or dismiss someone else's unclosed session without the person's word.** Whether it holds anything is theirs to judge.
-- **Plans become bons.** Where you would enter plan mode, file an outcome and its actions instead (`batterie:lay-out` for multi-session work); the hierarchy replaces the plan file.
-
-## Layers
-
-**Front door:** after `references/front-door.md`, load an organisation layer (for example `mit:opener`: where projects go, the project template, the launcher) and a personal layer (for example a `<name>:opener`: the person's state board, robots' asks, diary) when they are in your skills list. If a skill in your list declares itself a layer on this one, load it after this. Each fills in parts of the menu and the routing; the mode works, plainer, with neither, and a layer never loosens a rail here.
-
-**Board mode:** the personal half is the `open.personal` section of the file the hook names as `ACCENT=` (`board.md` step 4), silently absent on most machines.
-
-## Common Mistakes
-
-| Mistake | What happens | Better |
-|---|---|---|
-| Running the board ritual at `~` | Work done without the project's memory; the handoff lands in the office diary | Front door: launch the work in its own folder |
-| Taking the front door on an errand | The dispatched chat answers its own brief with a menu | An `[errand:` line means do the errand |
-| Filing a card with flags and quotes | A mangled brief that reads as fine | JSON stdin; `references/commands.md` |
-| Reading every reference file "to be safe" | Tens of KB of the other mode's rules, crowding out this one's | Read the file the table names, and only that |
-| A subagent writing the breadcrumb | The parent's statusline shows wherever the worker roamed | Workers skip it |
-
-## Integration
-
-- **batterie:close** ends every session, board or front door, and every chat the front door launches.
-- **batterie:lay-out** turns multi-session work into a bon hierarchy; **batterie:bon-review** is the stocktake across boards.
-- **batterie:ping** carries messages between sessions when a launched chat needs a nudge.
-- bon also ships the **front-door nudge** hook, which reminds a front door mid-turn that it is doing a worker's job (`references/front-door.md`, The front-door nudge).
-
-This covers the starts seen so far, not every start. Where it runs out, reason from the aim: stand where the work lives, know what you are doing there, and leave the board truer than you found it.
+- **No `bon` command:** read `.bon/items.jsonl`, but never edit it. Write the changes you'd make under "Candidates" in your handoff.
+- **An item has vanished:** `bon restore ID` brings it back from git.
+- **`ACCENT=` was printed:** that file holds this user's own additions. Follow its `## open.personal` section after showing the board.

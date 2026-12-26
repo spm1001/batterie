@@ -380,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--weeks", type=int, default=10, help="window length ending in the current week (default 10)")
     ap.add_argument("--from", dest="start", help="first ISO week, e.g. 2026-W27 (with --to)")
     ap.add_argument("--to", dest="end", help="last ISO week, e.g. 2026-W36")
-    ap.add_argument("--roots", nargs="+", type=Path, help="scan roots for boards (default: ~/repos, ~/Repos, ~/knowledge)")
+    ap.add_argument("--roots", nargs="+", type=Path, help="scan roots for boards (default: the usual project folders in ~)")
     ap.add_argument("--top", type=int, default=10, help="boards to list in the growth table")
     ap.add_argument("--json", action="store_true", help="emit the full result as JSON")
     args = ap.parse_args(argv)

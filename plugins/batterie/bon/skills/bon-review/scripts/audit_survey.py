@@ -12,7 +12,7 @@ the output, and `visibility_note` says so. A clone still carrying
 `.bon/backend` = `dolt` has not pulled since the retirement: its items.jsonl,
 if any, is stale, so it is not counted and is named in `stale_clones` instead.
 
-Default roots: whichever of ~/repos, ~/Repos, ~/knowledge exist (deduped by
+Default roots: the usual project folders in ~ (default_roots) that exist (deduped by
 realpath). REPOS_DIR env var overrides with a single root; --roots overrides
 both. The ~/.claude board (JSONL, prefix carte) is probed directly rather
 than walked: the walk skips hidden directories, and a recursive walk of
@@ -401,7 +401,9 @@ EXTRA_BOARD_DIRS = [Path.home() / ".claude" / ".bon", Path.home() / ".dotfiles" 
 
 def default_roots() -> list[Path]:
     """Existing scan roots, deduped by realpath (Mac's ~/Repos == ~/repos)."""
-    candidates = [Path.home() / "repos", Path.home() / "Repos", Path.home() / "knowledge"]
+    names = ("repos", "Repos", "projects", "Projects", "code", "Code", "src", "dev", "Developer",
+             "work", "git", "workspace", "knowledge")
+    candidates = [Path.home() / n for n in names]
     seen, roots = set(), []
     for c in candidates:
         if c.is_dir():

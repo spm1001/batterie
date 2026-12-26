@@ -49,4 +49,4 @@ Success: `shot.py --state` says PASS, and the person sees their moves still wher
 | The open tab banner says the file changed on disk | Claude edited the file while the tab was open | Press `r` in the tab to reload, keeping zoom |
 | `shot.py` and the person's screen disagree by a few px | Fonts differ between machines | Trust `shot.py --state` on the machine that renders the deliverable |
 
-This covers the common cases, not every case; the repo's CLAUDE.md holds the full model (resize rules, regroup by dragging into a keyline, save versioning). Reason from the whys above.
+This covers the common cases, not every case. Reason from the whys above.

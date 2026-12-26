@@ -127,6 +127,19 @@ sonner:sonner
 bon:bon/deglacer
 "
 
+# In the source repos but never shipped: scripts only a component's developers run.
+# suite/scripts/render-skills.py is NOT here and must keep shipping: the CI of bon,
+# trousse, mise-en-space and accomplis fetches it from this repo by URL.
+DEV_ONLY="
+mise/scripts
+passe/scripts
+suite/scripts/batterie-lint.py
+suite/scripts/check-actions-currency.py
+suite/scripts/lint.py
+suite/scripts/publish.py
+suite/scripts/render.py
+"
+
 # Build the wheels mapped to source repo $1 into $2/wheels/ (wiped first, so a renamed or
 # retired wheel cannot linger). uv build writes a `*` .gitignore into its output
 # dir, which would make git silently skip the wheel — so build into a temp dir
@@ -349,6 +362,9 @@ print('yes' if d.get('mcpServers') else 'no')
     # marketplace.json, and local-run hygiene (caches, venvs, deposit dirs,
     # secrets) that clean clones lack but working trees may carry.
     # /org_map.json is optional data for one organisation; mise runs without it.
+    # Top-level pages are deny by default: only README.md and instructions.md ship.
+    # Working notes got out twice by being new names nobody had excluded (handoffs in
+    # August 2026, NOW.md in December). /scripts and /surfaces are for developing mise.
     # --delete-excluded: plugins/ is fully generated, so anything in dest
     # matching an exclude (e.g. cruft vendored before the exclude existed)
     # is stale and must go — without it, --exclude protects old cruft.
@@ -372,8 +388,9 @@ print('yes' if d.get('mcpServers') else 'no')
     # come from sequential git clones, so alignment is incidental, not
     # impossible; confirmed 2026-06-17). Tiny trees — checksum cost is noise.
     rsync -a --checksum --delete --delete-excluded \
+      --include /README.md --include /instructions.md --exclude '/*.md' \
       --exclude /.git --exclude /.github --exclude /.bon \
-      --exclude /handoffs --exclude /HANDOFF.md \
+      --exclude /handoffs --exclude /scripts --exclude /surfaces \
       --exclude /tests --exclude /docs --exclude /fixtures --exclude /bakeoff \
       --exclude /.claude-plugin/marketplace.json \
       --exclude /mise --exclude /mise-fetch --exclude /.mcp-workspace \
@@ -384,7 +401,7 @@ print('yes' if d.get('mcpServers') else 'no')
       --exclude .pytest_cache --exclude .mypy_cache --exclude .ruff_cache \
       --exclude .hypothesis --exclude '*.db' --exclude token.json --exclude .env \
       --exclude .gitignore --exclude .gitattributes \
-      --exclude /CHANGELOG.md --exclude /credentials.json --exclude /org_map.json \
+      --exclude /credentials.json --exclude /org_map.json \
       --exclude /jeton/tests --exclude /jeton/CHANGELOG.md \
       "$src/" "$dest/"
     # /credentials.json exclusion (bds-jasuha): the public kit binds no Google
@@ -419,16 +436,12 @@ print('yes' if d.get('mcpServers') else 'no')
     # scripts/ is load-bearing: bon's close/open context scripts and
     # trousse's ardoise.sh live there — its omission at the 2026-06-10
     # cutover broke /close and silently degraded bon's session-start hook.
-    # NB: for some plugins (e.g. batterie) every script runs from SOURCE —
-    # CI runs scripts/batterie-lint.py from the checkout, /batterie:publish
-    # runs scripts/publish.py from ~/repos — so their vendored scripts/ is
-    # harmless dead weight. Kept anyway: the copy-list and the parity guard
-    # below are deliberately uniform, and special-casing one plugin to strip
-    # dead weight would mean exempting it from the guard that protects the
-    # plugins whose scripts DO run vendored. Not worth the assembler risk.
+    # What only a developer of the component runs is removed again after the copy
+    # (DEV_ONLY, below). CLAUDE.md is not here: Claude Code never loads a plugin's
+    # (https://code.claude.com/docs/en/plugins-reference), so it only published our notes.
     # types/ is a hooks module's state contract (the kit manifest names it;
     # `claude plugin validate` holds the module's $.state keys to it).
-    for item in commands skills agents hooks scripts types .mcp.json CLAUDE.md instructions.md; do
+    for item in commands skills agents hooks scripts types .mcp.json instructions.md; do
       if [ -e "$src/$item" ]; then
         if [ -d "$src/$item" ]; then
           # Same genuinely-anywhere hygiene patterns as the MCP branch:
@@ -475,6 +488,16 @@ print('yes' if d.get('mcpServers') else 'no')
     done
   fi
 
+  # Take out what only the component's own developers use (both branches).
+  for path in $DEV_ONLY; do
+    [ "${path%%/*}" = "$plugin" ] || continue
+    if [ ! -e "$src/${path#*/}" ]; then
+      echo "FAIL: DEV_ONLY names $path, which isn't in $src — it moved or went; fix the list" >&2; exit 1
+    fi
+    rm -rf "${dest:?}/${path#*/}"
+  done
+  rm -f "$dest/CLAUDE.md"
+
   # Wheels after the copy (the MCP branch's rsync --delete clears wheels/, which
   # the source never has) and before the ratchet, so a rebuilt wheel counts as
   # content like everything else (bds-timule).
@@ -485,6 +508,7 @@ print('yes' if d.get('mcpServers') else 'no')
   # Guarding only the MCP branch is how the lean branch dropped scripts/
   # for a day unnoticed (2026-06-11) — the consuming hook failed open.
   for must in skills hooks commands agents scripts; do
+    case " $(echo $DEV_ONLY) " in *" $plugin/$must "*) continue ;; esac
     if [ -d "$src/$must" ] && [ ! -d "$dest/$must" ]; then
       echo "FAIL: $plugin has $must/ in source but not in vendored package — a copy rule is eating content" >&2
       exit 1

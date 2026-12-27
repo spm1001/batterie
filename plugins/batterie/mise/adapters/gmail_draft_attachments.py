@@ -18,9 +18,11 @@ reported so the caller can say so.
 """
 
 import base64
+from email import encoders
+from email.header import decode_header
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
-from email import encoders
+from email.utils import formataddr, getaddresses
 from typing import Any
 
 from adapters.http_client import get_sync_client
@@ -28,7 +30,38 @@ from extractors.quoted_history import html_has_history
 from retry import with_retry
 
 _GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
-_ENVELOPE_HEADERS = ("To", "Subject", "Cc", "In-Reply-To", "References")
+_ENVELOPE_HEADERS = ("To", "Subject", "Cc", "Bcc", "In-Reply-To", "References")
+
+
+def _decode_display_name(raw_name: str) -> str:
+    """Decode any RFC 2047 encoded-words in a display name into clean Unicode."""
+    if "=?" not in raw_name:
+        return raw_name
+    parts: list[str] = []
+    for chunk, charset in decode_header(raw_name):
+        if isinstance(chunk, bytes):
+            parts.append(chunk.decode(charset or "utf-8", errors="replace"))
+        else:
+            parts.append(chunk)
+    return "".join(parts)
+
+
+def encode_address_header(value: str) -> str:
+    """Format an email address list with clean RFC 2047 UTF-8 encoding on display names.
+
+    Gmail API returns 400 Invalid To header when raw non-ASCII or badly quoted
+    RFC 2047 display names (e.g. 'Sébastien') reach MIMEMultipart (mise-nonoka).
+    """
+    pairs = getaddresses([value])
+    if not pairs or not any(addr for _, addr in pairs):
+        return value
+    formatted: list[str] = []
+    for name, addr in pairs:
+        if not addr:
+            continue
+        clean = _decode_display_name(name).strip() if name else ""
+        formatted.append(formataddr((clean, addr), charset="utf-8") if clean else addr)
+    return ", ".join(formatted) if formatted else value
 
 
 def _headers(part: dict[str, Any]) -> dict[str, str]:

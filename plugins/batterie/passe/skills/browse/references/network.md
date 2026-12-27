@@ -22,11 +22,11 @@ Then call it from the page, which already has the sign-in:
 passe run -c 'goto https://app.example.com; eval fetch("/api/search?q=report").then(r => r.text())'
 ```
 
-- `capture` has to be the first step. The summary counts requests by type and lists `domains` and errors. `capture --filter FILE` leaves out common analytics.
+- `capture` has to be the first step. The summary counts requests by type and lists `domains` and errors. `passe capture --filter URL FILE` leaves out common analytics.
 - In the file, a request that never finished has `failed` and `error`; each redirect is a record of its own.
-- Requests made inside another site's frame aren't recorded.
+- Requests made inside another site's frame are recorded too, each tagged with `frame`. If a frame or body couldn't be recorded, the summary lists it under `warnings`.
 
-**A capture of a signed-in site holds live passwords and tokens.** Don't print its headers, don't commit it, and delete it when you're done.
+Sign-in headers (cookies, authorization, API keys) and password, token and secret fields in form and JSON bodies are replaced with short codes by default. Pass `--keep-credentials` if you need them verbatim (for token replay). Still don't commit captures or leave them around — other personal data can be in there.
 
 ## Trackers and consent
 
@@ -55,4 +55,4 @@ passe log show ID --headers --body
 passe log clear
 ```
 
-Cookies and sign-in headers are replaced with short codes, unless you start it with `--keep-credentials`. Bodies aren't, so passwords sent in forms are in there.
+Cookies, sign-in headers, and password, token and secret fields in form and JSON bodies are replaced with short codes, unless you start it with `--keep-credentials`.

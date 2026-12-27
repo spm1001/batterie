@@ -248,7 +248,7 @@ class EmailAttachment:
         and fetch it (mise-malodi), and any probable-duplicate mark."""
         note = f" (fetch as `{self.ref}`)" if self.ref and self.ref != self.filename else ""
         if self.duplicate_of:
-            note += f" (same name and size as `{self.duplicate_of}`, probably the same file)"
+            note += f" (same name and size as `{self.duplicate_of}`)"
         return note
 
 
@@ -297,6 +297,8 @@ class EmailMessage:
     # Adapter-layer processing notes (e.g. body taken from the HTML part) —
     # extract_message_content merges these into its per-message warnings.
     warnings: list[str] = field(default_factory=list)
+    # True when the message is a Gmail emoji reaction (text/vnd.google.email-reaction+json — mise-zeravu)
+    is_reaction: bool = False
 
 
 @dataclass
@@ -518,9 +520,14 @@ class GmailSearchResult:
     # Latest-message signals — "whose move is it?" is THE triage question, and
     # from_address is the thread ORIGINATOR, not the last voice (mise-samono).
     last_sender: str | None = None   # From header of the latest message
+    to_addresses: list[str] = field(default_factory=list)   # To header of the latest message (mise-wunobu)
+    cc_addresses: list[str] = field(default_factory=list)   # Cc header of the latest message (mise-wunobu)
+    bcc_addresses: list[str] = field(default_factory=list)  # Bcc header when user sent it
     from_me: bool | None = None      # latest message is the user's own; None = identity unresolved
     unread_count: int = 0
     has_invite: bool | None = False  # None = a light row that may or may not; thread carries a calendar invite (text/calendar or .ics part) — mise-pinodi
+    matched_message_index: int | None = None  # 1-based message index matching the query (Promise 11)
+    matched_snippet: str | None = None        # snippet of the matching message when not the latest
 
 
 @dataclass
@@ -532,6 +539,7 @@ class GmailSearchResults:
     unread_reason: str = ""
     light: int = 0  # rows read without their attachment list, to save quota
     light_reason: str = ""  # set when even the attachment listing failed
+    estimated_total: int | None = None  # Gmail resultSizeEstimate from threads.list (Promise 9)
 
 
 @dataclass

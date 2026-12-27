@@ -33,6 +33,7 @@ from .gmail_attachments import (
     skipped_office_hint,
 )
 from .gmail_exfil import _match_exfil_for_message
+from .gmail_raw import deposit_unextracted_attachment
 from .gmail_scheduled import add_scheduled_send_cues
 from .gmail_participants import participants_with_placement
 
@@ -101,7 +102,7 @@ def fetch_gmail(thread_id: str, base_path: Path | None = None) -> FetchResult:
     # exactly the accept-and-drop shape this repo is named for, wearing a helpful face.
     resolved_from_message_id: str | None = None
     try:
-        thread_data = fetch_thread(thread_id)
+        thread_data = fetch_thread(thread_id, use_saved=True)
     except MiseError as exc:
         if exc.kind is not ErrorKind.NOT_FOUND or not is_gmail_api_id(thread_id):
             raise
@@ -120,7 +121,7 @@ def fetch_gmail(thread_id: str, base_path: Path | None = None) -> FetchResult:
             ) from exc
         resolved_from_message_id = thread_id
         thread_id = actual_thread_id
-        thread_data = fetch_thread(thread_id)
+        thread_data = fetch_thread(thread_id, use_saved=True)
 
     assign_attachment_refs(thread_data.messages)  # one name per part: deposit, cue, attachment=
     # Extract thread text content
@@ -711,8 +712,9 @@ def fetch_attachment(
             cues=cues,
         )
 
-    # Unsupported type
-    return FetchError(
-        kind="extraction_failed",
-        message=f"Cannot extract attachment with MIME type: {mime_type}",
+    # .eml rendering (darawa) and raw=True deposit for any binary attachment (helobe)
+    data = _download_attachment_bytes(target_msg, target_att, mime_type) if (raw or mime_type == "message/rfc822" or attachment_name.lower().endswith(".eml")) else b""
+    return deposit_unextracted_attachment(
+        thread_id=thread_id, title=title, attachment_name=attachment_name, mime_type=mime_type,
+        data=data, source_label=source_label, base_path=base_path, raw=raw, warnings=warnings,
     )

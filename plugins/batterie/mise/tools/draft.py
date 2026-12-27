@@ -232,10 +232,8 @@ def do_draft(
                 "message": "quote= applies to replies — use reply_draft, or draft with "
                            "file_id=<draft_id> to update a reply draft. Nothing was drafted."}
 
-    # Validate required params (create mode)
-    if not to:
-        return {"error": True, "kind": "invalid_input",
-                "message": "draft requires 'to' (recipient email address)"}
+    # Validate required params (create mode) — to is optional so users can fill
+    # in personal recipients in Gmail before sending (mise-dupihi).
     if not subject:
         return {"error": True, "kind": "invalid_input",
                 "message": "draft requires 'subject'"}
@@ -256,7 +254,7 @@ def do_draft(
 
     try:
         result = create_draft(
-            to=to,
+            to=to or "",
             subject=subject,
             body_text=body_text,
             body_html=body_html,
@@ -268,7 +266,7 @@ def do_draft(
 
     cues: dict[str, Any] = {
         "action": "Draft created \u2014 review and send from Gmail",
-        "to": to,  # resolved addressing, stated (mise-cesico)
+        "to": to or "(none — fill in recipients in Gmail before sending)",  # mise-cesico, mise-dupihi
     }
     if cc:
         cues["cc"] = cc
@@ -324,7 +322,8 @@ def _update_draft_in_place(
                 "message": f"Could not load draft '{draft_id}': {e.message}"}
 
     headers = existing["headers"]
-    carried = [f for f, v in (("to", to), ("subject", subject), ("cc", cc))
+    bcc = headers.get("bcc")  # carry over any existing Bcc so update never drops it (mise-zurawi)
+    carried = [f for f, v in (("to", to), ("subject", subject), ("cc", cc), ("bcc", None))
                if v is None and headers.get(f)]
     to = to or headers.get("to")
     subject = subject if subject is not None else headers.get("subject", "")
@@ -377,6 +376,7 @@ def _update_draft_in_place(
             body_text=body_text,
             body_html=body_html,
             cc=cc,
+            bcc=bcc,
             thread_id=existing.get("thread_id"),
             in_reply_to=headers.get("in-reply-to"),
             references=headers.get("references"),
@@ -391,6 +391,8 @@ def _update_draft_in_place(
     }
     if cc:
         cues["cc"] = cc
+    if bcc:
+        cues["bcc"] = bcc
     cues["compose_window_note"] = _COMPOSE_NOTE
     if moved_under_us:
         cues.setdefault("warnings", []).append(

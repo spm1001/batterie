@@ -75,13 +75,40 @@ def _keep_author_numbering(content: str) -> str:
     return "\n".join(lines)
 
 
+_TABLE_STYLE = "border-collapse:collapse;margin:8px 0"
+_TH_STYLE = "border:1px solid #ccc;padding:6px 10px;background-color:#f5f5f5"
+_TD_STYLE = "border:1px solid #ccc;padding:6px 10px"
+_STYLE_ATTR_RE = re.compile(r'style="([^"]*)"', re.IGNORECASE)
+
+
+def _merge_style(tag: str, attrs: str, css: str) -> str:
+    """Attach `css` to an HTML start tag, merging into any existing style= attribute."""
+    if _STYLE_ATTR_RE.search(attrs):
+        merged = _STYLE_ATTR_RE.sub(lambda m: f'style="{css};{m.group(1)}"', attrs, count=1)
+        return f"<{tag}{merged}>"
+    return f'<{tag}{attrs} style="{css}">'
+
+
+def _style_markdown_tables(html_out: str) -> str:
+    """Give markdown-emitted tables borders and cell padding so columns don't
+    run together in Gmail (mise-hutimu)."""
+    if "<table" not in html_out:
+        return html_out
+    html_out = re.sub(r"<table>", f'<table style="{_TABLE_STYLE}">', html_out)
+    html_out = re.sub(r"<th(\s[^>]*)?>", lambda m: _merge_style("th", m.group(1) or "", _TH_STYLE), html_out)
+    html_out = re.sub(r"<td(\s[^>]*)?>", lambda m: _merge_style("td", m.group(1) or "", _TD_STYLE), html_out)
+    return html_out
+
+
 def markdown_to_html(content: str) -> str:
     """
     Render markdown to HTML for an email body. Pure, no I/O.
 
     GFM tables and **bold** must survive into the Gmail draft — the old
     <p>/<br>-only path emitted literal '|---|' rows and asterisks (field
-    report mise-zolowa). python-markdown with the tables extension fixes it.
+    report mise-zolowa). python-markdown with the tables extension fixes it,
+    and _style_markdown_tables adds inline borders/padding so columns don't
+    run together in Gmail (mise-hutimu).
 
     Extensions: `tables` (GFM pipe tables), `nl2br` (single newline → <br>,
     so email line breaks behave as authors expect — plain markdown would
@@ -98,11 +125,12 @@ def markdown_to_html(content: str) -> str:
     An ordered list not numbered from 1 keeps the author's numbers as literal
     text rather than becoming an auto-numbered list (_keep_author_numbering).
     """
-    return markdown.markdown(
+    rendered = markdown.markdown(
         _keep_author_numbering(content),
         extensions=["tables", "nl2br", "sane_lists"],
         output_format="html",
     )
+    return _style_markdown_tables(rendered)
 
 
 def convert_html_to_markdown(html: str) -> tuple[str, bool]:
@@ -173,12 +201,23 @@ def clean_html_for_conversion(html: str) -> str:
         flags=re.IGNORECASE
     )
 
-    # MSO conditionals (Outlook-specific blocks)
+    # Keep visible content inside downlevel-revealed conditionals such as
+    # Outlook's <!--[if !supportLists]-->1.<!--[endif]--> (list numbers/bullets)
+    # and <!--[if !mso]><!-->...<!--<![endif]-->, stripping only the markers.
     html = re.sub(
-        r'<!--\[if\s+.*?\]>.*?<!\[endif\]-->',
+        r'<!--\[if\s+![^\]]*\]-->|<!--\[if\s+![^\]]*\]>(?:<!-->)?|<!\[if\s+![^\]]*\]>'
+        r'|<!--<!\[endif\]-->|<!--\[endif\]-->|<!\[endif\]>',
         '',
         html,
-        flags=re.DOTALL | re.IGNORECASE
+        flags=re.IGNORECASE,
+    )
+
+    # Strip hidden MSO-only conditionals (<!--[if gte mso 9]>...<![endif]-->)
+    html = re.sub(
+        r'<!--\[if\s+(?!\s*!)[^\]]*\]>.*?<!\[endif\]-->',
+        '',
+        html,
+        flags=re.DOTALL | re.IGNORECASE,
     )
 
     # Tracking pixels (1x1 images)
@@ -196,6 +235,33 @@ def clean_html_for_conversion(html: str) -> str:
         soup = BeautifulSoup(html, "html.parser")
         for el in soup.find_all(style=re.compile(r'display:\s*none', re.IGNORECASE)):
             el.decompose()
+        # Unwrap layout-wrapper tables (outer tables containing nested tables, or
+        # single-column wrapper tables) so markitdown doesn't collapse recaps and
+        # newsletters into one broken pipe row (mise-herave). Flat multi-column
+        # data tables are left untouched.
+        for tbl in list(soup.find_all("table")):
+            if tbl.parent is None:
+                continue
+            has_nested = tbl.find("table") is not None
+            direct_rows = [
+                tr for tr in tbl.find_all("tr")
+                if tr.find_parent("table") is tbl
+            ]
+            max_cols = max(
+                (
+                    len([c for c in tr.find_all(["td", "th"], recursive=False)])
+                    for tr in direct_rows
+                ),
+                default=0,
+            )
+            if has_nested or max_cols <= 1:
+                for tr in direct_rows:
+                    for cell in tr.find_all(["td", "th"], recursive=False):
+                        cell.name = "div"
+                    tr.name = "div"
+                for sec in [s for s in tbl.find_all(["tbody", "thead", "tfoot"], recursive=False)]:
+                    sec.unwrap()
+                tbl.name = "div"
         html = str(soup)
     except ImportError:
         # Fallback: strip only self-closing/void hidden elements (safe subset)
@@ -286,22 +352,36 @@ def has_data_table(html_body: str | None) -> bool:
     return False
 
 
+_PLAIN_NUMBERED_RE = re.compile(r"(?m)^\s*\d+[.)]\s")
+_HTML_OL_LI_RE = re.compile(r"<ol\b[^>]*>.*?</ol>", re.DOTALL | re.IGNORECASE)
+_MSO_NUM_ITEM_RE = re.compile(
+    r"<!--\[if\s+!supportLists\]-->\s*(?:<[^>]+>\s*)*\d+[.)]",
+    re.IGNORECASE,
+)
+
+
+def has_dropped_numbering(plain: str, html_body: str | None) -> bool:
+    """True when HTML carries a numbered list (2+ items) that plain text dropped."""
+    if not html_body or _PLAIN_NUMBERED_RE.search(plain):
+        return False
+    for ol in _HTML_OL_LI_RE.finditer(html_body):
+        if len(re.findall(r"<li\b", ol.group(0), re.IGNORECASE)) >= 2:
+            return True
+    if len(_MSO_NUM_ITEM_RE.findall(html_body)) >= 2:
+        return True
+    return False
+
+
 def select_body_text(
     plain: str | None, html_body: str | None
 ) -> tuple[str | None, list[str]]:
     """Choose the body text for an email from its MIME alternatives.
 
     Plain text wins when both parts exist — it is the sender's own rendering,
-    free of conversion noise — with one exception: a plain-text alternative
-    cannot carry a table. Outlook (and most composers) flatten each row to
-    bare lines of cell text, so row structure is destroyed before the message
-    is ever sent (mise-voteki, live case thread 19fb9faca1565748). When the
-    HTML part holds a data grid, the converted HTML is used instead and the
-    swap is disclosed as a warning. The swap requires full markdown
-    conversion — the slim build's tag-stripping fallback would lose the
-    table too, so there the plain part stands.
-
-    Returns (body_text, warnings). body_text is None when neither part exists.
+    free of conversion noise — with two exceptions:
+    1. A data table in HTML (plain text flattens rows onto bare lines, mise-voteki).
+    2. A numbered list in HTML whose numbers were dropped from plain text
+       (e.g. Outlook MsoListParagraph or <ol>, Promise 4).
     """
     if not html_body:
         return plain, []
@@ -309,14 +389,22 @@ def select_body_text(
         cleaned = clean_html_for_conversion(html_body)
         converted, _ = convert_html_to_markdown(cleaned)
         return converted, []
+    swap_reason = None
     if has_data_table(html_body):
+        swap_reason = (
+            "Body taken from the HTML part: the plain-text alternative "
+            "flattens the message's table(s) into bare lines of cell text."
+        )
+    elif has_dropped_numbering(plain, html_body):
+        swap_reason = (
+            "Body taken from the HTML part: the plain-text alternative "
+            "dropped the message's list numbering."
+        )
+    if swap_reason:
         cleaned = clean_html_for_conversion(html_body)
         converted, used_fallback = convert_html_to_markdown(cleaned)
         if converted.strip() and not used_fallback:
-            return converted, [
-                "Body taken from the HTML part: the plain-text alternative "
-                "flattens the message's table(s) into bare lines of cell text."
-            ]
+            return converted, [swap_reason]
     return plain, []
 
 

@@ -21,6 +21,15 @@ from adapters.gmail import (
     _ensure_re_prefix,
 )
 from cues_util import current_user_email
+from extractors.gmail_audience import (
+    display_names_by_email,
+    extract_emails,
+    find_dropped_participants,
+    format_dropped_list,
+    is_reaction_message,
+    message_audience,
+    select_safe_anchor,
+)
 from models import DoResult, EmailMessage, MiseError
 from tools.reply_quote import build_quote, validate_quote
 from tools.draft import (
@@ -50,23 +59,24 @@ def _infer_recipients(
     authenticated_email: str | None = None,
 ) -> tuple[str, str | None]:
     """
-    Infer reply recipients from the last message in a thread.
+    Infer simple-reply recipients from the anchor message.
 
-    Default (reply): To = sender of the last message.
-    Reply-all: To = sender, Cc = original To + Cc minus the authenticated user.
-
-    For now, returns simple reply (to sender only). The tool layer can
-    request reply-all by passing reply_all=True.
-
-    Args:
-        last_message: The most recent message in the thread.
-        authenticated_email: The authenticated user's email (to exclude from Cc).
-
-    Returns:
-        (to, cc) — cc is None for simple reply, comma-separated for reply-all.
+    When the authenticated user sent the anchor message (chasing a quiet
+    correspondent, mise-hosiwu), reply to that message's To recipients
+    (falling back to Cc) rather than to the user themselves — matching
+    Gmail's Reply on a sent message. Returns ("", None) for a self-only
+    message so do_reply_draft can refuse and ask for to=.
     """
-    to = last_message.from_address
-    return to, None
+    me = (authenticated_email or "").lower()
+    if me and _extract_email(last_message.from_address) == me:
+        to_others = [a for a in last_message.to_addresses if _extract_email(a) != me]
+        if to_others:
+            return ", ".join(to_others), None
+        cc_others = [a for a in last_message.cc_addresses if _extract_email(a) != me]
+        if cc_others:
+            return ", ".join(cc_others), None
+        return "", None
+    return last_message.from_address, None
 
 
 def _infer_recipients_all(
@@ -74,18 +84,33 @@ def _infer_recipients_all(
     authenticated_email: str | None = None,
 ) -> tuple[str, str | None]:
     """
-    Infer reply-all recipients from the last message.
+    Infer reply-all recipients from the anchor message.
 
-    To = sender. Cc = all original To + Cc addresses minus the sender
-    and the authenticated user.
+    When someone else sent it: To = sender, Cc = original To + Cc minus sender
+    and self. When the authenticated user sent it (mise-hosiwu): To = original
+    To minus self, Cc = original Cc minus self (or To = Cc if To was only self).
     """
+    me = (authenticated_email or "").lower()
     sender = last_message.from_address
     sender_email = _extract_email(sender)
 
+    if me and sender_email == me:
+        to_others = [a for a in last_message.to_addresses if _extract_email(a) != me]
+        to_emails = {_extract_email(a) for a in to_others}
+        cc_others = [
+            a for a in last_message.cc_addresses
+            if _extract_email(a) not in to_emails | {me}
+        ]
+        if to_others:
+            return ", ".join(to_others), (", ".join(cc_others) or None)
+        if cc_others:
+            return ", ".join(cc_others), None
+        return "", None
+
     # Collect all addresses from To + Cc, excluding sender and self
     exclude = {sender_email}
-    if authenticated_email:
-        exclude.add(authenticated_email.lower())
+    if me:
+        exclude.add(me)
 
     all_addresses: list[str] = []
     for addr in last_message.to_addresses + last_message.cc_addresses:
@@ -118,18 +143,26 @@ def _parse_cc(cc: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def _merge_cc(inferred: str | None, explicit: list[tuple[str, str]]) -> str | None:
-    """Reply-all's inferred Cc plus the caller's parsed cc, deduped on the address.
-
-    The inferred half is already well-formed (_parse_address_list built each
-    entry), so it is kept verbatim and only new explicit addresses append.
+def _merge_cc(
+    inferred: str | None,
+    explicit: list[tuple[str, str]],
+    exclude: set[str] | None = None,
+) -> str | None:
+    """Reply-all's inferred Cc plus the caller's parsed cc, deduped on the address
+    and excluding anyone already in To or self.
     """
-    seen = {addr.lower() for _, addr in getaddresses([inferred or ""]) if addr}
-    merged = [inferred] if inferred else []
+    blocked = {e.lower() for e in (exclude or set()) if e}
+    seen: set[str] = set(blocked)
+    merged: list[str] = []
+    if inferred:
+        for name, addr in getaddresses([inferred]):
+            if addr and addr.lower() not in seen:
+                seen.add(addr.lower())
+                merged.append(formataddr((name, addr)) if name else addr)
     for name, addr in explicit:
-        if addr.lower() not in seen:
+        if addr and addr.lower() not in seen:
             seen.add(addr.lower())
-            merged.append(formataddr((name, addr)))
+            merged.append(formataddr((name, addr)) if name else addr)
     return ", ".join(merged) or None
 
 
@@ -146,18 +179,16 @@ _NOT_LIVE = {"TRASH", "DRAFT"}
 
 
 def _reply_anchor(messages: list[EmailMessage]) -> tuple[EmailMessage, int]:
-    """The last LIVE message and how many trashed/draft messages sat after it.
+    """The last LIVE non-reaction message and how many trashed/draft/reaction messages sat after it.
 
-    Trashed messages stay in the thread from the API's view, so the tail of a
-    thread whose internal asides were binned still read as the one to answer:
-    the draft went To: the binned aside's sender, and anchored on a trashed
-    message it then vanished from Gmail's conversation view (mise-newidu,
-    mise-womuse, 2026-09-02). With no live message at all, the last one stands.
+    Trashed messages stay in the thread from the API's view (mise-newidu,
+    mise-womuse), and Gmail emoji reactions arrive as ordinary messages
+    (mise-zeravu) that hide a reply draft under the thumbs-up if anchored on.
     """
     for back, msg in enumerate(reversed(messages)):
-        if not _NOT_LIVE.intersection(msg.label_ids):
+        if not _NOT_LIVE.intersection(msg.label_ids) and not is_reaction_message(msg):
             return msg, back
-    return messages[-1], -1  # every message trashed: no live anchor exists
+    return messages[-1], -1  # every message trashed/draft/reaction: no live anchor exists
 
 
 def _describe(msg: EmailMessage) -> str:
@@ -270,31 +301,107 @@ def do_reply_draft(
         return {"error": True, "kind": "invalid_input",
                 "message": f"Thread {file_id} has no messages"}
 
-    last_message, skipped = _reply_anchor(thread.messages)
+    tail, skipped = _reply_anchor(thread.messages)
     me = (current_user_email() or "").lower()
+    tail_idx = len(thread.messages) - 1 - max(skipped, 0)
+    dropped_by_idx = find_dropped_participants(thread.messages, exclude={me} if me else None)
+    display_map = display_names_by_email(thread.messages)
+    tail_dropped = dropped_by_idx.get(tail_idx, []) if skipped >= 0 else []
 
-    # Infer recipients
-    if reply_all:
-        inferred_to, inferred_cc = _infer_recipients_all(last_message, current_user_email())
+    # Guard against misaddressing or quoting an internal aside (Promises 12 & 13;
+    # mise-newidu, mise-pupiho). Without an explicit to=, refuse when the tail
+    # dropped earlier participants instead of guessing which branch to answer.
+    # With to=, anchor on the latest live message all known targets were on so
+    # an aside is never quoted to someone who wasn't on it.
+    skipped_asides = 0
+    if not to:
+        if tail_dropped:
+            dropped_str = format_dropped_list(tail_dropped, display_map)
+            on_tail = ", ".join(a for a in [tail.from_address, *tail.to_addresses, *tail.cc_addresses] if a)
+            return {
+                "error": True,
+                "kind": "invalid_input",
+                "message": (
+                    f"This thread split into different audiences — the last live message "
+                    f"({_describe(tail)}; on it: {on_tail}) leaves off earlier participant(s): "
+                    f"{dropped_str}. Nothing was drafted so the reply doesn't go to the wrong "
+                    "branch or quote an internal aside. Re-run with to='<address>' naming "
+                    "who you want to reply to (mise will anchor on and quote the last "
+                    "message they were on)."
+                ),
+            }
+        anchor, anchor_idx = tail, tail_idx
     else:
-        inferred_to, inferred_cc = _infer_recipients(last_message)
-    if to and reply_all and _extract_email(inferred_to) not in {_extract_email(a) for _, a in getaddresses([to])}:
-        # reply_all expects the sender in To; an explicit to= must not drop them
-        explicit_cc = [*explicit_cc, *getaddresses([inferred_to])]
+        target_emails = (extract_emails([to]) | (extract_emails([cc]) if cc else set())) - ({me} if me else set())
+        if skipped >= 0:
+            found_idx, skipped_asides = select_safe_anchor(thread.messages, target_emails, me=me)
+            if found_idx is None:
+                if quote != "none":
+                    return {
+                        "error": True,
+                        "kind": "invalid_input",
+                        "message": (
+                            "No single message in this thread included all of your recipients "
+                            f"({', '.join(sorted(target_emails))}), so quoting any message could "
+                            "expose an aside to someone who wasn't on it. Nothing was drafted. "
+                            "Re-run with quote='none' for a bare reply, or narrow to=/cc= to one branch."
+                        ),
+                    }
+                anchor, anchor_idx, skipped_asides = tail, tail_idx, 0
+            else:
+                anchor, anchor_idx = thread.messages[found_idx], found_idx
+                new_to_anchor = target_emails - message_audience(anchor)
+                anchor_dropped = dropped_by_idx.get(anchor_idx, [])
+                if new_to_anchor and anchor_dropped and quote != "none":
+                    return {
+                        "error": True,
+                        "kind": "invalid_input",
+                        "message": (
+                            f"The message being answered ({_describe(anchor)}) is an internal aside "
+                            f"that left off {format_dropped_list(anchor_dropped, display_map)}, and "
+                            f"recipient(s) {', '.join(sorted(new_to_anchor))} were not on it. "
+                            "Nothing was drafted so the aside isn't quoted to them. Re-run with "
+                            "quote='none', or address a participant from the main thread."
+                        ),
+                    }
+        else:
+            anchor, anchor_idx = tail, tail_idx
+
+    # Infer recipients from the chosen anchor
+    if reply_all:
+        inferred_to, inferred_cc = _infer_recipients_all(anchor, current_user_email())
+    else:
+        inferred_to, inferred_cc = _infer_recipients(anchor, current_user_email())
+
+    if not to and not inferred_to:
+        return {
+            "error": True,
+            "kind": "invalid_input",
+            "message": (
+                f"The last message ({_describe(anchor)}) was sent by you to yourself "
+                "with no other recipients — nothing was drafted. Pass to='<address>' "
+                "to say who the reply should go to."
+            ),
+        }
+
+    if to and reply_all and inferred_to:
+        explicit_to_set = extract_emails([to])
+        for name, addr in getaddresses([inferred_to]):
+            if addr and addr.lower() not in explicit_to_set and addr.lower() != me:
+                explicit_cc = [*explicit_cc, (name, addr)]
     to = to or inferred_to
 
-    # Explicit cc ADDS to reply-all's inferred Cc rather than replacing it —
-    # replacing silently dropped everyone reply_all had just gathered, and a
-    # 2026-03-25 session reported a replied-all draft to the user while its
-    # Cc held only the one added name (mise-tijeko: callers expected the
-    # union 8/8). Without reply_all there is nothing inferred to keep.
-    final_cc = _merge_cc(inferred_cc, explicit_cc) if reply_all else (cc if cc is not None else inferred_cc)
+    # Explicit cc ADDS to reply-all's inferred Cc rather than replacing it
+    # (mise-tijeko), while excluding addresses already in To or self.
+    cc_exclude = extract_emails([to]) | ({me} if me else set())
+    final_cc = _merge_cc(inferred_cc, explicit_cc, exclude=cc_exclude) if reply_all else (cc if cc is not None else inferred_cc)
 
-    # Build threading headers
-    in_reply_to, references = _build_references(last_message)
+    # Build threading headers from the anchor
+    in_reply_to, references = _build_references(anchor)
 
-    # Subject with Re: prefix
-    subject = _ensure_re_prefix(thread.subject)
+    # Subject with Re: prefix from the anchor (never carrying an aside's '(internal)' or 'Fwd:')
+    base_subject = (thread.subject or anchor.subject) if anchor_idx == 0 else (anchor.subject or thread.subject)
+    subject = _ensure_re_prefix(base_subject)
 
     # Resolve included Drive links
     included_links: list[IncludedLink] = []
@@ -310,9 +417,8 @@ def do_reply_draft(
     body_html = _content_to_html(content) + _format_links_html(included_links) + sig_html
     quoted = None
     if quote != "none":
-        anchor_at = len(thread.messages) - 1 - max(skipped, 0)
-        earlier = sum(1 for m in thread.messages[:anchor_at] if not _NOT_LIVE.intersection(m.label_ids))
-        quoted = build_quote(last_message, earlier)
+        earlier = sum(1 for m in thread.messages[:anchor_idx] if not _NOT_LIVE.intersection(m.label_ids))
+        quoted = build_quote(anchor, earlier)
         body_text += quoted.text
         body_html += quoted.html
 
@@ -336,32 +442,23 @@ def do_reply_draft(
     cues: dict[str, Any] = {
         "action": "Reply draft created \u2014 review and send from Gmail",
         "thread_id": file_id,
-        "replying_to": last_message.from_address,
-        "reply_anchor": _describe(last_message),
+        "replying_to": anchor.from_address,
+        "reply_anchor": _describe(anchor),
         "to": to,
     }
     warnings: list[str] = []
     if skipped > 0:
         warnings.append(
             f"Skipped {skipped} trashed/draft message(s) at the end of the thread; "
-            f"replying to the last live one, from {_describe(last_message)}.")
+            f"replying to the last live one, from {_describe(tail)}.")
     elif skipped < 0:
         warnings.append(
             "Every message in this thread is in the trash, so the draft answers a "
             "trashed message; Gmail may show it only in Drafts, not in the conversation.")
-    originator = thread.messages[0].from_address
-    addressed = {_extract_email(a) for _, a in getaddresses([to, final_cc or ""]) if a}
-    domain = me.rpartition("@")[2]
-    # Warn when the draft plainly means "everyone" (reply_all) or answers a
-    # colleague's aside (anchor sender in my domain) while an outside
-    # originator is left off — not on every ordinary reply (essayeur note).
-    aside = domain and _extract_email(last_message.from_address).endswith("@" + domain) \
-        and not _extract_email(originator).endswith("@" + domain)
-    if (reply_all or aside) and _extract_email(originator) not in addressed | {me}:
+    if skipped_asides > 0:
         warnings.append(
-            f"The thread's originator {originator} is not on this draft (To: {to}"
-            + (f"; Cc: {final_cc}" if final_cc else "") + "). If the message you are "
-            "answering was an internal aside, pass to=/cc= explicitly.")
+            f"Skipped {skipped_asides} later message(s) that excluded recipient(s) on this "
+            f"draft; anchored on and quoted {_describe(anchor)} so no aside is quoted.")
     if quoted:
         cues.update(quoted.cues)
         warnings.extend(quoted.warnings)

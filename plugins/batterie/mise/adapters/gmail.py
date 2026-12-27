@@ -31,9 +31,11 @@ from models import (
 from retry import with_retry
 from adapters.http_client import get_sync_client
 from cues_util import current_user_email
-from adapters.gmail_draft_attachments import with_attachments
-from adapters.gmail_search_rows import ROW_FIELDS, plan_reads, read_threads
+from adapters.gmail_draft_attachments import encode_address_header, with_attachments
+from adapters.gmail_saved import read_whole, row_reader
+from adapters.gmail_search_rows import ROW_FIELDS, find_matched_message, plan_reads, read_threads
 from extractors.gmail import parse_message_payload, parse_attachments_from_payload, parse_forwarded_messages
+from extractors.gmail_audience import payload_has_reaction_part
 from extractors.automated_sender import automated_reason
 from html_convert import select_body_text
 from filters import is_trivial_attachment, filter_attachments
@@ -46,9 +48,9 @@ _GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
 
 # Fields to request for threads — only what we need
 THREAD_FIELDS = (
-    "id,"
+    "id,historyId,"
     "messages("
-    "id,"
+    "id,snippet,"
     "threadId,"
     "labelIds,"
     "payload(headers,mimeType,body,parts),"
@@ -258,11 +260,12 @@ def _build_message(msg: dict[str, Any]) -> EmailMessage:
         forwarded_messages=forwarded,
         label_ids=msg.get("labelIds", []),
         warnings=body_warnings,
+        is_reaction=payload_has_reaction_part(payload),
     )
 
 
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
-def fetch_thread(thread_id: str) -> GmailThreadData:
+def fetch_thread(thread_id: str, use_saved: bool = False) -> GmailThreadData:
     """
     Fetch complete thread data.
 
@@ -271,6 +274,7 @@ def fetch_thread(thread_id: str) -> GmailThreadData:
 
     Args:
         thread_id: The thread ID (from URL or API)
+        use_saved: a saved copy will do if Gmail says nothing changed (reading only, never before a write)
 
     Returns:
         GmailThreadData ready for the extractor
@@ -280,12 +284,12 @@ def fetch_thread(thread_id: str) -> GmailThreadData:
     """
     client = get_sync_client()
 
-    thread = client.get_json(
-        f"{_GMAIL_API}/threads/{thread_id}",
-        params={"format": "full", "fields": THREAD_FIELDS},
-    )
+    if use_saved:
+        thread = read_whole(client, _GMAIL_API, thread_id, THREAD_FIELDS, lambda t: any(
+            m.attachments or m.calendar_attachments for m in map(_build_message, t.get("messages", []))))
+    else:
+        thread = client.get_json(f"{_GMAIL_API}/threads/{thread_id}", params={"format": "full", "fields": THREAD_FIELDS})
 
-    # Parse messages
     messages = [_build_message(msg) for msg in thread.get("messages", [])]
 
     # Get subject from first message
@@ -353,28 +357,21 @@ def search_threads(
     threads: list[dict[str, Any]] = []
     page_token: str | None = None
     truncated = False
+    estimated_total: int | None = None
 
     while len(threads) < max_results:
         remaining = max_results - len(threads)
-        params: dict[str, Any] = {
-            "q": query,
-            "maxResults": min(remaining, 100),
-        }
+        params: dict[str, Any] = {"q": query, "maxResults": min(remaining, 100)}
         if page_token:
             params["pageToken"] = page_token
-
-        list_response = client.get_json(
-            f"{_GMAIL_API}/threads",
-            params=params,
-        )
-
+        list_response = client.get_json(f"{_GMAIL_API}/threads", params=params)
+        if estimated_total is None and isinstance(list_response.get("resultSizeEstimate"), int):
+            estimated_total = list_response["resultSizeEstimate"]
         page_threads = list_response.get("threads", [])
         if not page_threads:
             break
-
         threads.extend(page_threads)
         page_token = list_response.get("nextPageToken")
-
         if not page_token:
             break
 
@@ -396,13 +393,8 @@ def search_threads(
         return client.get_json(f"{_GMAIL_API}/threads", params=page)
 
     plan = plan_reads(list_page, query, [t["id"] for t in threads])
-    reads = read_threads(
-        lambda thread_id: client.get_json(
-            f"{_GMAIL_API}/threads/{thread_id}",
-            params={"format": plan.format_for(thread_id), "fields": ROW_FIELDS},
-        ),
-        [t["id"] for t in threads],
-    )
+    read_one, light_ids = row_reader(client, _GMAIL_API, threads, plan.format_for, ROW_FIELDS)
+    reads = read_threads(read_one, [t["id"] for t in threads])
 
     results: list[GmailSearchResult] = []
     for response in reads.responses:
@@ -438,14 +430,15 @@ def search_threads(
             1 for msg in messages if "UNREAD" in msg.get("labelIds", [])
         )
 
-        # Latest-message signals: whose move is it? (mise-samono)
+        # Latest-message signals: whose move is it? (mise-samono, mise-wunobu)
         last_msg = messages[-1]
         last_headers = _parse_headers(last_msg.get("payload", {}).get("headers", []))
         last_sender = last_headers.get("From")
+        matched_idx, matched_snip = find_matched_message(messages, query)
 
         # Calendar invite present anywhere in the thread? Free — the parts
         # tree is already in the fields mask (mise-pinodi).
-        light = plan.format_for(resp_thread_id) != "full"
+        light = resp_thread_id in light_ids
         has_invite = resp_thread_id in plan.invites or any(
             payload_has_calendar_part(msg.get("payload", {})) for msg in messages
         )
@@ -453,8 +446,6 @@ def search_threads(
         results.append(GmailSearchResult(
             thread_id=resp_thread_id,
             subject=headers.get("Subject", ""),
-            # Prefer the latest message's snippet — the thread-list snippet can
-            # surface an arbitrary (often quoted/early) message's text.
             snippet=last_msg.get("snippet") or snippets_by_id.get(resp_thread_id, ""),
             date=_parse_date(headers.get("Date"), first_msg.get("internalDate")),
             from_address=headers.get("From"),
@@ -464,14 +455,20 @@ def search_threads(
             is_unread=unread_count > 0,
             label_ids=first_label_ids,
             last_sender=last_sender,
+            to_addresses=_parse_address_list(last_headers.get("To")),
+            cc_addresses=_parse_address_list(last_headers.get("Cc")),
+            bcc_addresses=_parse_address_list(last_headers.get("Bcc")),
             from_me=_is_own_address(last_sender),
             unread_count=unread_count,
             has_invite=has_invite or (None if light else False),
+            matched_message_index=matched_idx,
+            matched_snippet=matched_snip if matched_idx and matched_idx != len(messages) else None,
         ))
 
     return GmailSearchResults(
         results, truncated, reads.unread, reads.reason,
         light=sum(r.has_attachments is None for r in results), light_reason=plan.failed,
+        estimated_total=estimated_total,
     )
 
 
@@ -582,6 +579,7 @@ def _build_draft_message(
     body_text: str,
     body_html: str,
     cc: str | None = None,
+    bcc: str | None = None,
     in_reply_to: str | None = None,
     references: str | None = None,
     attachments: list[tuple[str, str, bytes]] | None = None,
@@ -593,10 +591,13 @@ def _build_draft_message(
     Threading headers (In-Reply-To, References) are added for reply drafts.
     """
     msg = MIMEMultipart("alternative")
-    msg["To"] = to
+    if to:
+        msg["To"] = encode_address_header(to)
     msg["Subject"] = subject
     if cc:
-        msg["Cc"] = cc
+        msg["Cc"] = encode_address_header(cc)
+    if bcc:
+        msg["Bcc"] = encode_address_header(bcc)
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
     if references:
@@ -698,6 +699,7 @@ def update_draft(
     body_text: str,
     body_html: str,
     cc: str | None = None,
+    bcc: str | None = None,
     thread_id: str | None = None,
     in_reply_to: str | None = None,
     references: str | None = None,
@@ -716,7 +718,7 @@ def update_draft(
     client = get_sync_client()
 
     raw = _build_draft_message(
-        to, subject, body_text, body_html, cc=cc,
+        to, subject, body_text, body_html, cc=cc, bcc=bcc,
         in_reply_to=in_reply_to, references=references, attachments=attachments,
     )
     message: dict[str, Any] = {"raw": raw}

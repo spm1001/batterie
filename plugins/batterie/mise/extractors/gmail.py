@@ -13,8 +13,17 @@ from typing import Any
 from models import GmailThreadData, EmailMessage, ForwardedMessage
 from html_convert import clean_html_for_conversion as _clean_html_for_conversion, strip_html_tags
 
+from extractors.gmail_audience import (
+    display_names_by_email,
+    find_dropped_participants,
+    format_dropped_list,
+    format_recipient_parts,
+    message_status_tag,
+    subjects_differ,
+)
 from extractors.inline_images import display_sizes
 from extractors.inline_replies import ThreadQuotes
+from extractors.quote_html import unquote_indented
 from .talon_signature import strip_signature_and_quotes
 
 
@@ -82,6 +91,7 @@ def extract_message_content(
 
     # Strip signatures and quoted replies if requested
     if strip_signature and body:
+        body = unquote_indented(body, message.body_html)
         body, strip_warnings = strip_signature_and_quotes(body, automated=bool(message.automated))
         warnings.extend(strip_warnings)
 
@@ -146,28 +156,24 @@ def format_message_day(dt: datetime) -> str:
     return format_message_date(dt)[:10]
 
 
-def _format_message_header(message: EmailMessage, position: int, total: int) -> str:
-    """Format message header for thread assembly."""
-    parts = []
-
-    # Position indicator
-    parts.append(f"[{position}/{total}]")
-
-    # From
-    parts.append(f"From: {message.from_address}")
-
-    # Date
+def _format_message_header(
+    message: EmailMessage,
+    position: int,
+    total: int,
+    thread_subject: str = "",
+    dropped: str = "",
+) -> str:
+    """Format message header for thread assembly, including recipients and subject shifts."""
+    status = message_status_tag(message)
+    pos = f"[{position}/{total}] {status}" if status else f"[{position}/{total}]"
+    parts = [pos, f"From: {message.from_address}", *format_recipient_parts(message)]
     if message.date:
-        if isinstance(message.date, datetime):
-            parts.append(f"Date: {format_message_date(message.date)}")
-        else:
-            parts.append(f"Date: {message.date}")
-
-    # Subject (only if different from thread subject, or first message)
-    if position == 1 and message.subject:
+        when = format_message_date(message.date) if isinstance(message.date, datetime) else str(message.date)
+        parts.append(f"Date: {when}")
+    if message.subject and (position == 1 or subjects_differ(message.subject, thread_subject)):
         parts.append(f"Subject: {message.subject}")
-
-    return " | ".join(parts)
+    line = " | ".join(parts)
+    return f"{line}\n[Not on this message: {dropped}]" if dropped else line
 
 
 # =============================================================================
@@ -221,28 +227,21 @@ def extract_thread_content(
     total_length += len(header)
 
     # Process each message
-    truncated = False
     quotes = ThreadQuotes(data, _raw_body)
+    dropped_map = find_dropped_participants(data.messages)
+    display_map = display_names_by_email(data.messages) if dropped_map else {}
     for i, message in enumerate(data.messages, start=1):
-        # Message separator (except for first)
-        if i > 1:
-            sep = "\n---\n\n"
-            if max_length and (total_length + len(sep)) > max_length:
-                truncated = True
-                break
-            content_parts.append(sep)
-            total_length += len(sep)
-
-        # Message header
-        msg_header = _format_message_header(message, i, total_messages)
-        msg_header_block = f"{msg_header}\n\n"
-
-        if max_length and (total_length + len(msg_header_block)) > max_length:
-            truncated = True
+        sep = "\n---\n\n" if i > 1 else ""
+        dropped_str = format_dropped_list(dropped_map[i - 1], display_map) if (i - 1) in dropped_map else ""
+        msg_header_block = f"{_format_message_header(message, i, total_messages, data.subject, dropped_str)}\n\n"
+        if max_length and (total_length + len(sep) + len(msg_header_block)) > max_length:
+            content_parts.append(f"\n\n[... TRUNCATED: showing {i - 1} of {total_messages} messages ...]")
+            data.warnings.append(f"Content truncated at {max_length:,} characters")
             break
-
-        content_parts.append(msg_header_block)
-        total_length += len(msg_header_block)
+        if dropped_str:
+            data.warnings.append(f"Message {i} has a narrower audience (not on this message: {dropped_str})")
+        content_parts.append(sep + msg_header_block)
+        total_length += len(sep) + len(msg_header_block)
 
         # Message body
         body, msg_warnings = extract_message_content(message, strip_signature=strip_signatures)
@@ -256,26 +255,17 @@ def extract_thread_content(
             if len(body) > remaining:
                 if remaining > 100:
                     content_parts.append(body[:remaining])
-                content_parts.append(
-                    f"\n\n[... TRUNCATED at {max_length:,} chars ...]"
-                )
+                content_parts.append(f"\n\n[... TRUNCATED at {max_length:,} chars ...]")
                 data.warnings.append(f"Content truncated at {max_length:,} characters")
-                truncated = True
                 break
 
-        content_parts.append(body)
-        content_parts.append("\n")
+        content_parts.append(body + "\n")
         total_length += len(body) + 1
 
-        # Attachment/link summary if any
         artifacts_summary = _format_artifacts_summary(message)
         if artifacts_summary:
             content_parts.append(artifacts_summary)
             total_length += len(artifacts_summary)
-
-    # Add truncation notice if we stopped early but didn't already add one
-    if max_length and not truncated and i < total_messages:
-        content_parts.append(f"\n\n[... TRUNCATED: showing {i} of {total_messages} messages ...]")
 
     return "".join(content_parts).strip()
 

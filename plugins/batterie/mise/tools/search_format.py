@@ -56,6 +56,16 @@ def format_gmail_result(result: GmailSearchResult) -> dict[str, Any]:
         "labels": result.label_ids,
         "has_invite": result.has_invite,  # thread carries a calendar invite (mise-pinodi)
     }
+    if result.to_addresses:
+        out["to"] = result.to_addresses
+    if result.cc_addresses:
+        out["cc"] = result.cc_addresses
+    if result.bcc_addresses:
+        out["bcc"] = result.bcc_addresses
+    if result.matched_message_index is not None:
+        out["matched_message"] = result.matched_message_index
+    if result.matched_snippet:
+        out["matched_snippet"] = result.matched_snippet
     # Clickable web URL — only when another party is visibly at an endpoint of
     # the thread (originator or latest sender provably not the user). A thread
     # authored solely by the user may be self-sent (thread-a), whose web token
@@ -96,10 +106,18 @@ def gmail_completeness_cues(search: GmailSearchResults) -> dict[str, str]:
     cues: dict[str, str] = {}
     matched = len(search.results) + search.unread
     if search.truncated:
-        cues["gmail_truncated"] = (
-            f"Results capped at {matched} — more exist. "
-            "Narrow the query or increase max_results to see all."
-        )
+        if search.estimated_total and search.estimated_total > matched:
+            more = search.estimated_total - matched
+            cues["gmail_truncated"] = (
+                f"Results capped at {matched} — Gmail estimates ~{search.estimated_total} "
+                f"total (~{more} more not shown). Narrow the query or increase max_results "
+                "to see all."
+            )
+        else:
+            cues["gmail_truncated"] = (
+                f"Results capped at {matched} — more exist. "
+                "Narrow the query or increase max_results to see all."
+            )
     if search.unread:
         cues["gmail_partial"] = (
             f"INCOMPLETE: {search.unread} of {matched} matching threads could not "

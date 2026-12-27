@@ -29,6 +29,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from extractors.quote_html import Earlier, cut_from, find_typed, html_lines, render_typed
 from extractors.talon_signature import split_forward_sections
 from models import EmailMessage, GmailThreadData
 
@@ -100,6 +101,17 @@ def _added_spans(quote: str) -> list[tuple[int, int]]:
             spans.append((offset, offset + len(para)))
         offset += len(para)
     return spans
+
+
+# "On ... wrote:" introduces an older quote.
+_WROTE = re.compile(r"^on\b.{6,200}\bwrote:$", re.IGNORECASE)
+
+
+def _added_in_transit(line: str) -> bool:
+    """A quoted line nobody typed: only links, a mail header, a legal footer."""
+    if _FOOTER.search(line) or _HEADER_LINE.match(line) or _WROTE.match(line.strip()):
+        return True
+    return not _WORD.search(_LINK.sub(" ", line))
 
 
 Shingles = set[tuple[str, ...]]
@@ -295,13 +307,26 @@ class ThreadQuotes:
     def __init__(self, data: GmailThreadData, raw_body: Callable[[EmailMessage], str]):
         self.data, self.raw_body = data, raw_body
         self.known = Known(set(), set())
+        self.lines: list[Earlier] = []  # each message's lines, from its HTML
 
     def keep(self, i: int, body: str) -> str:
         """Message i's body (1-based) with what its quote holds that stripping would lose."""
         message = self.data.messages[i - 1]
         raw = self.raw_body(message)
-        kept = self._judge(i, body, raw)
+        # The HTML part says outright what was typed among the quoted lines, so ask it
+        # first; the plain-text comparison is for messages without one.
+        lines = html_lines(message.body_html)
+        typed = find_typed(lines, self.lines, _added_in_transit, reply_points_into_quote(body))
+        if typed:
+            self.data.warnings.append(
+                f"Message {i}: {len(typed)} passage(s) were typed into the quoted message; "
+                "each is shown under the line it follows"
+            )
+            kept = f"{cut_from(body, typed)}\n\n{render_typed(typed)}".strip()
+        else:
+            kept = self._judge(i, body, raw)
         self.known.add(raw)
+        self.lines.append(Earlier.of(lines))
         return kept
 
     def _judge(self, i: int, body: str, raw: str) -> str:

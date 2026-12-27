@@ -168,6 +168,8 @@ Examples:
     create_p.set_defaults(func=cmd_create)
 
     args = parser.parse_args()
+    # Threads already read are kept for 30 days, so Gmail's per-minute limit bites less.
+    os.environ.setdefault("MISE_GMAIL_SAVED", "on")
     if args.home:
         _use_home_account()
     args.func(args)

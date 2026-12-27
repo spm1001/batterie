@@ -414,8 +414,7 @@ def skipped_office_hint(thread_id: str, entries: list[dict[str, Any]]) -> str:
     def note(e: dict[str, Any]) -> str:
         bits = [f"message of {e['date']}"] if e.get("date") else []
         if e.get("probable_duplicate_of"):
-            bits.append(f"same name and size as '{e['probable_duplicate_of']}': "
-                        "probably the same file, possibly another version")
+            bits.append(f"same name and size as '{e['probable_duplicate_of']}'")
         return f" [{'; '.join(bits)}]" if bits else ""
 
     calls = [f"fetch('{thread_id}', attachment='{e['fetch_as']}')" + note(e) for e in entries]

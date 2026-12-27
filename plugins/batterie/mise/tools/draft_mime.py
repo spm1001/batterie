@@ -324,12 +324,22 @@ def _preview(text: str, replacement: str, limit: int = 3, width: int = 60) -> li
 
 
 def _edit_plain(text: str, find: str, content: str, message_crlf: bool) -> tuple[int, str]:
-    if _crlf_normalised(text, message_crlf):
-        lf = text.replace("\r\n", "\n")
-        f, c = find.replace("\r\n", "\n"), content.replace("\r\n", "\n")
-        n = lf.count(f)
-        return n, lf.replace(f, c).replace("\n", "\r\n")
-    return text.count(find), text.replace(find, content)
+    crlf = _crlf_normalised(text, message_crlf)
+    body = text.replace("\r\n", "\n") if crlf else text
+    f = find.replace("\r\n", "\n") if crlf else find
+    c = content.replace("\r\n", "\n") if crlf else content
+    n = body.count(f)
+    if n > 0:
+        updated = body.replace(f, c)
+    elif "\n" not in f and len(f.split()) > 1:
+        # Gmail hard-wraps long text/plain paragraphs at ~78 cols while leaving
+        # text/html unwrapped (mise-jigegu). Match across single soft-wrap
+        # newlines (never double \n\n paragraph breaks) when verbatim misses.
+        pat = re.compile(r"(?:[ \t]+|[ \t]*\n[ \t]*)".join(re.escape(tok) for tok in f.split()))
+        updated, n = pat.subn(lambda _: c, body)
+    else:
+        updated = body
+    return n, (updated.replace("\n", "\r\n") if crlf else updated)
 
 
 def _edit_html(text: str, find: str, content: str) -> tuple[int, str, str]:

@@ -8,6 +8,8 @@ says how many matches it never read: a thread skipped in silence reads as a
 thread that doesn't exist (mise-en-space-funeni).
 """
 
+import html
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -22,7 +24,7 @@ from retry import spend_patience, to_mise_error
 # calendar invites nest text/calendar inside multipart/alternative, so a
 # one-level mask misses it (mise-pinodi). A metadata read ignores the parts.
 ROW_FIELDS = (
-    "id,messages(id,internalDate,labelIds,snippet,"
+    "id,historyId,messages(id,internalDate,labelIds,snippet,"
     "payload(headers,mimeType,parts(filename,mimeType,body(attachmentId,size),"
     "parts(filename,mimeType,body(attachmentId,size)))))"
 )
@@ -217,3 +219,43 @@ def _something_or_raise(reads: ThreadReads, error: MiseError | None) -> ThreadRe
     if reads.unread and not reads.responses and error is not None:
         raise error
     return reads
+
+
+_OP_TOKEN = re.compile(r'-?\b[a-z_]+:(?:"[^"]*"|\S+)', re.IGNORECASE)
+_NEG_TOKEN = re.compile(r'(?:^|\s)-\S+')
+_QUOTED_PHRASE = re.compile(r'"([^"]+)"')
+
+
+def find_matched_message(messages: list[dict[str, Any]], query: str) -> tuple[int | None, str | None]:
+    """Identify which message (1-based) in a multi-message thread matched `query`.
+
+    Uses the per-message snippets already returned by ROW_FIELDS — zero extra API
+    calls. Returns (index, snippet) for the latest matching message when a match
+    is found; (None, None) when the query has no free-text terms or no snippet
+    matched (honest absence rather than guessing).
+    """
+    if not query or not messages:
+        return None, None
+    cleaned = _NEG_TOKEN.sub(" ", _OP_TOKEN.sub(" ", query))
+    phrases = [p.strip().lower() for p in _QUOTED_PHRASE.findall(cleaned) if p.strip()]
+    bare = _QUOTED_PHRASE.sub(" ", cleaned)
+    words = [w.lower() for w in re.findall(r"[a-z0-9]+", bare, re.IGNORECASE)
+             if len(w) >= 2 and w.lower() not in ("or", "and")]
+    needles = phrases + words
+    if not needles:
+        return None, None
+
+    best_idx: int | None = None
+    best_score = 0
+    best_snippet: str | None = None
+    for idx, msg in enumerate(messages, start=1):
+        raw_snip = html.unescape(msg.get("snippet") or "")
+        low = raw_snip.lower()
+        if phrases and not all(p in low for p in phrases):
+            continue
+        score = sum(3 for p in phrases if p in low) + sum(1 for w in words if w in low)
+        if score > 0 and score >= best_score:
+            best_score = score
+            best_idx = idx
+            best_snippet = raw_snip
+    return best_idx, best_snippet

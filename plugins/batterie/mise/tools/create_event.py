@@ -31,8 +31,10 @@ from cues_util import current_user_email, with_identity
 from models import DoResult, ErrorKind, MiseError
 from tools.elicit import ConfirmAnswer, GateQuestion, dialog_lines, settle_gate
 from tools.event_clock import describe_when, zoned_datetime
+from tools.event_seen import remember_description
 from tools.events_util import (
     EVENT_COLORS,
+    description_lines,
     REAUTH_ADVICE,
     build_attachments,
     build_event_times,
@@ -120,6 +122,7 @@ _INVITE_EMAILS = {
 def _preview_message(
     title: str, plan: _Plan, meet: bool, location: str | None,
     include: list[str] | None, clashes: list[str], clash_note: str | None,
+    content: str | None = None, guests_can_modify: bool | None = None,
 ) -> str:
     """Everything the preview shows, in words — this IS the dialog's text.
 
@@ -128,7 +131,9 @@ def _preview_message(
     shows it in full. The attendee list, the clash check and its caveat, and
     every warning are in it: the human must never approve less than the
     preview shows. Every warning create_event can raise today is longer than
-    a dialog line, so a warned booking takes the confirm= path.
+    a dialog line, so a warned booking takes the confirm= path. So does one
+    with a description: guests are emailed it, so the human sees it first
+    (mise-en-space-wolece), and a dialog has no room for it.
     """
     what = f"Book '{title}'"
     if location:
@@ -151,16 +156,19 @@ def _preview_message(
     lines = [
         what,
         when,
-        f"Invite: {invite} ({_INVITE_EMAILS[plan.effective_updates]})",
+        f"Invite: {invite} ({_INVITE_EMAILS[plan.effective_updates]})"
+        + ("; guests can change it" if guests_can_modify else ""),
         clash_line,
     ]
+    lines.extend(description_lines("Description", content))
     lines.extend(f"Warning: {w}" for w in plan.warnings)
     return dialog_lines(lines)
 
 
 def _preview(
     title: str, plan: _Plan, meet: bool, location: str | None,
-    include: list[str] | None,
+    include: list[str] | None, content: str | None = None,
+    guests_can_modify: bool | None = None,
 ) -> dict[str, Any]:
     """The gated preview: nothing booked, nobody emailed, clash check included."""
     clashes = clash_summaries(zoned_datetime(plan.start), zoned_datetime(plan.end))
@@ -180,7 +188,8 @@ def _preview(
         "meet": meet,
         "clashes": clashes,
         "message": _preview_message(
-            title, plan, meet, location, include, clashes, clash_note,
+            title, plan, meet, location, include, clashes, clash_note, content,
+            guests_can_modify,
         ),
         "cues": with_identity({
             "confirm_required": (
@@ -207,6 +216,7 @@ def create_event_confirm_message(
     send_updates: str | None, properties: dict[str, str] | None,
     color: str | None, visibility: str | None, transparency: str | None,
     optional_attendees: list[str] | str | None = None,
+    content: str | None = None, guests_can_modify: bool | None = None,
 ) -> str | None:
     """The dialog text for an attendee-bearing booking: the preview's message.
 
@@ -222,7 +232,8 @@ def create_event_confirm_message(
     if isinstance(plan, dict) or not plan.emails:
         return None
     meet_on = meet if meet is not None else True  # guests present ⇒ Meet by default
-    return str(_preview(title, plan, meet_on, location, include)["message"])
+    return str(_preview(title, plan, meet_on, location, include, content,
+                        guests_can_modify)["message"])
 
 
 def do_create_event(
@@ -241,6 +252,7 @@ def do_create_event(
     visibility: str | None = None,
     transparency: str | None = None,
     optional_attendees: list[str] | str | None = None,
+    guests_can_modify: bool | None = None,
     confirm: bool = False,
     answer: ElicitationResult[ConfirmAnswer] | None = None,
     question: GateQuestion | None = None,
@@ -273,7 +285,7 @@ def do_create_event(
         try:
             stop, gate_cue = settle_gate(
                 answer, question, gated=bool(emails),
-                preview=lambda: _preview(title, plan, meet, location, include),
+                preview=lambda: _preview(title, plan, meet, location, include, content, guests_can_modify),
                 nothing="Nothing was booked and nobody was emailed", done="booked",
             )
         except MiseError as e:  # clash_summaries: no usable credential, nothing can be booked
@@ -295,6 +307,8 @@ def do_create_event(
         body["visibility"] = vis
     if transp:
         body["transparency"] = transp
+    if guests_can_modify is not None:
+        body["guestsCanModify"] = guests_can_modify
     if emails:
         optional = {e.lower() for e in plan.optional}
         body["attendees"] = [
@@ -338,6 +352,7 @@ def do_create_event(
             failed["event_id"] = e.details["event_id"]
         return failed
 
+    remember_description(created.get("id"), created.get("description"))
     cues: dict[str, Any] = {"warnings": warnings}
     recovered = created.pop(INSERT_RECOVERED_KEY, None)
     if recovered:
@@ -387,6 +402,8 @@ def do_create_event(
         cues["visibility"] = readback_field(created, "visibility", vis, "default")
     if transp:
         cues["transparency"] = readback_field(created, "transparency", transp, "opaque")
+    if guests_can_modify is not None:
+        cues["guests_can_modify"] = bool(created.get("guestsCanModify"))  # read back; Google's default is no
     start_tz = start.get("timeZone")
     if start_tz:
         cues["timezone"] = start_tz

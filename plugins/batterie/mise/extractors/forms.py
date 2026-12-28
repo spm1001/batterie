@@ -7,8 +7,93 @@ No I/O, no API calls. Takes the dict from forms.get and returns readable markdow
 from typing import Any
 
 
-def extract_form_content(form_data: dict[str, Any]) -> str:
-    """Convert Forms API response to markdown."""
+def form_settings_summary(form_data: dict[str, Any]) -> dict[str, Any]:
+    """Extract form settings and publish state cleanly.
+
+    Google omits false booleans in publishSettings.publishState ({} means
+    unpublished and not accepting responses — forms/QUIRKS.md Q3).
+    """
+    settings = form_data.get("settings") or {}
+    pub_settings = form_data.get("publishSettings")
+    pub_state = (pub_settings or {}).get("publishState") or {}
+    return {
+        "is_quiz": bool((settings.get("quizSettings") or {}).get("isQuiz", False)),
+        "email_collection": settings.get("emailCollectionType"),
+        "has_publish_settings": isinstance(pub_settings, dict),
+        "is_published": bool(pub_state.get("isPublished", False)),
+        "is_accepting_responses": bool(pub_state.get("isAcceptingResponses", False)),
+    }
+
+
+def _question_title_map(form_data: dict[str, Any]) -> dict[str, str]:
+    """Map Forms API questionId -> human-readable question title (including grid rows)."""
+    titles: dict[str, str] = {}
+    for item in form_data.get("items") or []:
+        item_title = item.get("title") or "Question"
+        q_item = item.get("questionItem")
+        if q_item:
+            qid = (q_item.get("question") or {}).get("questionId")
+            if qid:
+                titles[qid] = item_title
+        g_item = item.get("questionGroupItem")
+        if g_item:
+            for q in g_item.get("questions") or []:
+                qid = q.get("questionId")
+                row = (q.get("rowQuestion") or {}).get("title") or ""
+                if qid:
+                    titles[qid] = f"{item_title} — {row}" if row else item_title
+    return titles
+
+
+def _format_answer(ans: dict[str, Any]) -> str:
+    """Render one Forms API Answer object as concise text."""
+    text_ans = (ans.get("textAnswers") or {}).get("answers") or []
+    if text_ans:
+        return ", ".join(str(a.get("value", "")) for a in text_ans if a.get("value") is not None)
+    file_ans = (ans.get("fileUploadAnswers") or {}).get("answers") or []
+    if file_ans:
+        return ", ".join(
+            f"{a.get('fileName') or 'file'} ({a.get('fileId') or ''})".strip()
+            for a in file_ans
+        )
+    return ""
+
+
+def _render_responses(
+    lines: list[str],
+    form_data: dict[str, Any],
+    responses: list[dict[str, Any]],
+    *,
+    truncated: bool = False,
+) -> None:
+    """Append a readable Responses section mapped back to question titles."""
+    titles = _question_title_map(form_data)
+    note = " (truncated)" if truncated else ""
+    lines.append("")
+    lines.append(f"## Responses ({len(responses)}{note})")
+    for idx, resp in enumerate(responses, 1):
+        when = resp.get("lastSubmittedTime") or resp.get("createTime") or ""
+        who = resp.get("respondentEmail")
+        header = f"### Response {idx}"
+        meta_parts = [p for p in (who, when) if p]
+        if meta_parts:
+            header += f" — {' · '.join(meta_parts)}"
+        lines.append("")
+        lines.append(header)
+        answers = resp.get("answers") or {}
+        for qid, ans in answers.items():
+            label = titles.get(qid, qid)
+            val = _format_answer(ans)
+            lines.append(f"- **{label}:** {val}")
+
+
+def extract_form_content(
+    form_data: dict[str, Any],
+    responses: list[dict[str, Any]] | None = None,
+    *,
+    responses_truncated: bool = False,
+) -> str:
+    """Convert Forms API response (and optional submitted responses) to markdown."""
     lines: list[str] = []
     info = form_data.get("info", {})
 
@@ -17,8 +102,26 @@ def extract_form_content(form_data: dict[str, Any]) -> str:
         lines.append("")
         lines.append(info["description"])
 
-    settings = form_data.get("settings", {})
-    is_quiz = settings.get("quizSettings", {}).get("isQuiz", False)
+    summary = form_settings_summary(form_data)
+    is_quiz = summary["is_quiz"]
+    status_parts: list[str] = []
+    if summary["has_publish_settings"]:
+        if not summary["is_published"]:
+            status_parts.append("Status: Unpublished (not accepting responses)")
+        elif summary["is_accepting_responses"]:
+            status_parts.append("Status: Published (accepting responses)")
+        else:
+            status_parts.append("Status: Published (not accepting responses)")
+    if summary["email_collection"]:
+        status_parts.append(f"Email collection: {summary['email_collection']}")
+    if responses is not None:
+        n = len(responses)
+        noun = "response" if n == 1 else "responses"
+        suffix = "+" if responses_truncated else ""
+        status_parts.append(f"Responses: {n}{suffix} {noun}")
+    if status_parts:
+        lines.append("")
+        lines.append(" · ".join(status_parts))
     if is_quiz:
         lines.append("")
         lines.append("*This form is a quiz with scored answers.*")
@@ -27,6 +130,9 @@ def extract_form_content(form_data: dict[str, Any]) -> str:
     for item in form_data.get("items", []):
         lines.append("")
         question_number = _render_item(lines, item, question_number, is_quiz)
+
+    if responses:
+        _render_responses(lines, form_data, responses, truncated=responses_truncated)
 
     lines.append("")
     return "\n".join(lines)

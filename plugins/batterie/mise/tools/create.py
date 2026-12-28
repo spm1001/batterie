@@ -21,7 +21,11 @@ from typing import Any
 
 from adapters.http_client import get_sync_client
 from adapters.drive import GOOGLE_DOC_MIME, GOOGLE_SHEET_MIME, GOOGLE_FOLDER_MIME
-from tools.sheet_create import finish_multi_tab_sheet
+from tools.sheet_create import (
+    finish_multi_tab_sheet,
+    needs_sheets_api_csv_write,
+    write_csv_via_sheets_api,
+)
 from tools.sheet_format import apply_create_look
 from extractors.sheets import csv_text_to_values, strip_sheet_header
 from models import DoResult, MiseError, ErrorKind
@@ -33,7 +37,7 @@ from tools.doc_chips import (CHIP_REF_RE, ChipRef, find_placeholder_indices,
                              insert_chips_in_doc, parse_chip_refs, restore_placeholders)
 from tools.doc_control_chars import apply_sanitise_cues, sanitise_for_import
 from tools.doc_footnotes import apply_footnote_cues, footnotes_for_import
-from tools.folder_cues import warn_folder_ignored
+from tools.folder_cues import validate_drive_properties, warn_folder_ignored
 from tools.form_create import create_form
 from validation import validate_drive_id, sanitize_title
 
@@ -44,16 +48,13 @@ _DRIVE_API = "https://www.googleapis.com/drive/v3/files"
 _UPLOAD_API = "https://www.googleapis.com/upload/drive/v3/files"
 
 
-def _mise_file_metadata(title: str, mime_type: str | None = None, folder_id: str | None = None) -> dict[str, Any]:
-    """Build Drive file metadata with mise provenance stamped.
-
-    Sets description (visible in Drive UI) and properties (searchable via
-    Drive API: properties has { key='mise' and value='true' }).
-    """
+def _mise_file_metadata(title: str, mime_type: str | None = None, folder_id: str | None = None, properties: dict[str, str] | None = None) -> dict[str, Any]:
+    """Build Drive file metadata with mise provenance + optional public properties."""
+    props = {"mise": "true", **(properties or {})}
     metadata: dict[str, Any] = {
         "name": title,
         "description": "Created by mise-en-space MCP",
-        "properties": {"mise": "true"},
+        "properties": props,
     }
     if mime_type:
         metadata["mimeType"] = mime_type
@@ -95,7 +96,7 @@ def _resolve_folder_cues(
     }
 
 
-def _create_folder(title: str | None, folder_id: str | None) -> DoResult | dict[str, Any]:
+def _create_folder(title: str | None, folder_id: str | None, properties: dict[str, str] | None = None) -> DoResult | dict[str, Any]:
     """Create a Google Drive folder."""
     if not title:
         return _create_error("invalid_input", "Folder creation requires a title.")
@@ -108,7 +109,7 @@ def _create_folder(title: str | None, folder_id: str | None) -> DoResult | dict[
         except ValueError as e:
             return {"error": True, "kind": "invalid_input", "message": str(e)}
 
-    metadata = _mise_file_metadata(title, mime_type=GOOGLE_FOLDER_MIME, folder_id=folder_id)
+    metadata = _mise_file_metadata(title, mime_type=GOOGLE_FOLDER_MIME, folder_id=folder_id, properties=properties)
 
     try:  # retried for its error conversion: a missing token is auth_expired, not INTERNAL
         result = with_retry(idempotent=False)(lambda: get_sync_client().post_json(
@@ -122,6 +123,8 @@ def _create_folder(title: str | None, folder_id: str | None) -> DoResult | dict[
         return _create_error("INTERNAL", f"Folder creation failed: {e}")
 
     cues = _resolve_folder_cues(result, folder_id)
+    if properties:
+        cues["properties"] = properties
 
     return DoResult(
         file_id=result["id"],
@@ -245,41 +248,27 @@ def do_create(
     base_path: str | None = None,
     file_path: str | None = None,
     page_setup: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult | dict[str, Any]:
-    """
-    Create a Google Workspace document.
+    """Create a Google Workspace doc/sheet/folder/form or plain file (with optional public properties)."""
+    try:
+        clean_props = validate_drive_properties(properties)
+    except ValueError as e:
+        return _create_error("invalid_input", str(e))
 
-    Content comes from either:
-    - `content` param (inline, backwards compatible)
-    - `source` param (path to deposit folder with content.md or content.csv)
-    - `file_path` param (local file — binary for doc_type='file', text for doc/sheet)
-
-    Args:
-        content: Inline content (markdown for doc, CSV for sheet)
-        title: Document title (falls back to manifest title when using source)
-        doc_type: 'doc' | 'sheet' | 'file' | 'folder' | 'form'
-        folder_id: Optional destination folder ID
-        source: Path to deposit folder to read content from
-        base_path: Working directory for resolving relative source paths
-        file_path: Local file path to read content from
-        page_setup: Page layout for doc creation. 'pageless' creates a pageless doc.
-
-    Returns:
-        DoResult on success, error dict on failure
-    """
     # Folder creation — no content; content-shaped params warn (mise-tijeko)
     if doc_type == "folder":
-        return warn_folder_ignored(_create_folder(title, folder_id), content=content,
+        return warn_folder_ignored(_create_folder(title, folder_id, properties=clean_props), content=content,
                                    source=source, file_path=file_path, page_setup=page_setup)
 
     # Form creation — entirely different API (Forms API, not Drive), early return
     if doc_type == "form":
         return create_form(content=content, title=title, folder_id=folder_id, file_path=file_path,
-                           source=source, base_path=base_path, page_setup=page_setup)
+                           source=source, base_path=base_path, page_setup=page_setup, properties=clean_props)
 
     # Validate page_setup
-    if page_setup and (page_setup, doc_type) not in (("pageless", "doc"), ("plain", "sheet")):
-        return _create_error("invalid_input", f"Unsupported page_setup={page_setup!r} for doc_type={doc_type!r}: 'pageless' is for docs; 'plain' is for sheets (skips the tidy look).")
+    if page_setup and (page_setup, doc_type) not in (("pageless", "doc"), ("a4", "doc"), ("plain", "sheet")):
+        return _create_error("invalid_input", f"Unsupported page_setup={page_setup!r} for doc_type={doc_type!r}: 'pageless' is for docs (also 'a4'); 'plain' is for sheets (skips the tidy look).")
     # Resolve source path
     try:
         resolved_source = _resolve_source(source, base_path)
@@ -334,7 +323,7 @@ def do_create(
         return {"error": True, "kind": "invalid_input",
                 "message": "create requires 'content', 'source', or 'file_path'"}
 
-    return _do_create_internal(content, title, doc_type, folder_id, resolved_source, resolved_file_path, base_path, page_setup=page_setup)
+    return _do_create_internal(content, title, doc_type, folder_id, resolved_source, resolved_file_path, base_path, page_setup=page_setup, properties=clean_props)
 
 
 def _do_create_internal(
@@ -346,6 +335,7 @@ def _do_create_internal(
     file_path: Path | None = None,
     base_path: str | None = None,
     page_setup: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult | dict[str, Any]:
     """Internal create logic. Returns DoResult on success, error dict on failure."""
     # Validate doc_type. The message must name the types the CALLER can pass, not
@@ -428,13 +418,13 @@ def _do_create_internal(
     try:
         if doc_type == "file":
             file_bytes = file_path.read_bytes() if file_path else None
-            result = _create_file(content, title, folder_id, file_bytes=file_bytes, source_name=file_path.name if file_path else None)
+            result = _create_file(content, title, folder_id, file_bytes=file_bytes, source_name=file_path.name if file_path else None, properties=properties)
         elif doc_type == "doc":
-            result = _create_doc(content, title, folder_id)
+            result = _create_doc(content, title, folder_id, properties=properties)
         elif doc_type == "sheet" and multi_tab_data:
-            result = _create_multi_tab_sheet(multi_tab_data, title, folder_id)
+            result = _create_multi_tab_sheet(multi_tab_data, title, folder_id, properties=properties)
         elif doc_type == "sheet":
-            result = _create_sheet(content, title, folder_id)
+            result = _create_sheet(content, title, folder_id, properties=properties)
         else:
             # Unreachable via the validation above — kept as a sync guard, not as
             # dead code. Adding a key to DOC_TYPE_TO_MIME without a branch here
@@ -445,11 +435,15 @@ def _do_create_internal(
                 "DOC_TYPE_TO_MIME and the dispatch below are out of sync.",
             )
 
-        # Post-creation: set pageless mode if requested
-        if page_setup == "pageless" and isinstance(result, DoResult):
+        # Post-creation: set pageless or A4 + layout cleanup if requested
+        if page_setup in ("pageless", "a4") and isinstance(result, DoResult):
             try:
-                _set_pageless(result.file_id)
-                result.cues["page_setup"] = "pageless"
+                if page_setup == "pageless":
+                    _set_pageless(result.file_id)
+                    result.cues["page_setup"] = "pageless"
+                else:
+                    from tools.doc_layout import apply_a4_and_clean_import
+                    result.cues.update(apply_a4_and_clean_import(result.file_id))
             except Exception as e:
                 result.cues["page_setup_error"] = str(e)
 
@@ -475,6 +469,8 @@ def _do_create_internal(
         if isinstance(result, DoResult):
             apply_footnote_cues(result.cues, result.file_id, footnote_state)
             apply_sanitise_cues(result.cues, cc_state)  # mise-melaso
+            if properties:
+                result.cues["properties"] = properties
 
         # Enrich manifest if created from source. Under the deposit lock:
         # unlocked, this read-modify-write racing a fetch of the same resource
@@ -525,23 +521,13 @@ def _create_file(
     title: str,
     folder_id: str | None = None,
     file_bytes: bytes | None = None, source_name: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult:
-    """
-    Upload a plain file to Drive without Google conversion.
-
-    MIME type from the title's extension, else the local file's (source_name),
-    else text/plain (e.g. .md → text/markdown, .svg → image/svg+xml).
-
-    Content comes from either:
-    - file_bytes (binary upload from file_path — PNG, DOCX, PDF etc.)
-    - content (text, encoded to UTF-8)
-
-    The file stays as-is in Drive — no conversion to Google Doc/Sheet/Slides.
-    """
+    """Upload a plain file to Drive without Google conversion."""
     client = get_sync_client()
     mime_type = _infer_mime_type(title, source_name)
 
-    file_metadata = _mise_file_metadata(title, folder_id=folder_id)
+    file_metadata = _mise_file_metadata(title, folder_id=folder_id, properties=properties)
 
     upload_bytes = file_bytes if file_bytes is not None else content.encode("utf-8")  # type: ignore[union-attr]
 
@@ -571,16 +557,12 @@ def _create_doc(
     content: str,
     title: str,
     folder_id: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult:
-    """
-    Create a Google Doc from markdown using Drive's native import.
-
-    Drive automatically converts text/markdown to Google Doc format.
-    This was discovered via about.get(fields='importFormats') - not in static docs!
-    """
+    """Create a Google Doc from markdown using Drive's native import."""
     client = get_sync_client()
 
-    file_metadata = _mise_file_metadata(title, mime_type=GOOGLE_DOC_MIME, folder_id=folder_id)
+    file_metadata = _mise_file_metadata(title, mime_type=GOOGLE_DOC_MIME, folder_id=folder_id, properties=properties)
 
     logger.info("create doc: title=%r folder=%s content_len=%d", title, folder_id, len(content))
 
@@ -606,23 +588,28 @@ def _create_sheet(
     content: str,
     title: str,
     folder_id: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult:
-    """
-    Create a Google Sheet from CSV using Drive's native import.
-
-    Drive converts text/csv to Google Sheet automatically.
-    Same pattern as _create_doc with text/markdown.
-    """
+    """Create a Google Sheet from CSV using Drive's native import."""
     client = get_sync_client()
 
-    file_metadata = _mise_file_metadata(title, mime_type=GOOGLE_SHEET_MIME, folder_id=folder_id)
+    file_metadata = _mise_file_metadata(title, mime_type=GOOGLE_SHEET_MIME, folder_id=folder_id, properties=properties)
 
     logger.info("create sheet: title=%r folder=%s content_len=%d", title, folder_id, len(content))
 
-    result = client.upload_multipart(
-        _UPLOAD_API, file_metadata, content.encode("utf-8"), "text/csv",
-        params={"uploadType": "multipart", "fields": "id,webViewLink,name,parents", "supportsAllDrives": "true"},
-    )
+    if needs_sheets_api_csv_write(content):
+        # Bypass Drive's text/csv delimiter-guesser (splits 1-col semicolon CSVs into cols, mise-fupoho)
+        result = client.post_json(
+            _DRIVE_API,
+            json_body=file_metadata,
+            params={"fields": "id,webViewLink,name,parents", "supportsAllDrives": "true"},
+        )
+        write_csv_via_sheets_api(result["id"], content)
+    else:
+        result = client.upload_multipart(
+            _UPLOAD_API, file_metadata, content.encode("utf-8"), "text/csv",
+            params={"uploadType": "multipart", "fields": "id,webViewLink,name,parents", "supportsAllDrives": "true"},
+        )
 
     cues = _resolve_folder_cues(result, folder_id)
 
@@ -640,11 +627,12 @@ def _create_multi_tab_sheet(
     tabs: list[tuple[str, str]],
     title: str,
     folder_id: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult | dict[str, Any]:
     """Multi-tab sheet: CSV upload creates tab 1; tools/sheet_create.py does the rest."""
     if not tabs:
         return _create_error("invalid_input", "No tabs provided for multi-tab sheet.")
-    result = _create_sheet(tabs[0][1], title, folder_id)
+    result = _create_sheet(tabs[0][1], title, folder_id, properties=properties)
     return result if isinstance(result, dict) else finish_multi_tab_sheet(result, tabs)
 
 

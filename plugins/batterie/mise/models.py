@@ -97,6 +97,14 @@ class SheetNote:
 
 
 @dataclass
+class SheetLink:
+    """A hyperlink target attached to a cell or text run in a Sheet (mise-wevipa)."""
+    tab: str
+    cell: str
+    url: str
+
+
+@dataclass
 class ChartData:
     """
     A chart from a spreadsheet.
@@ -152,6 +160,8 @@ class SpreadsheetData:
 
     # Notes on cells. None = could not be read, which is not the same as none there.
     notes: list[SheetNote] | None = field(default_factory=list)
+    links: list[SheetLink] = field(default_factory=list)
+    color_coded: dict[str, Any] = field(default_factory=dict)
 
     # Warnings during extraction (empty sheets, truncation, etc.)
     warnings: list[str] = field(default_factory=list)
@@ -203,6 +213,8 @@ class DocData:
     # suggestions were treated.
     suggestion_count: int = 0
     suggestions_mode: str = "accepted"
+    # Document page setup from documentStyle (mode, page_size, width_pt, height_pt, margins_pt).
+    page_setup: dict[str, Any] | None = None
 
 
 # ============================================================================
@@ -368,6 +380,9 @@ class SlideData:
     thumbnail_reason: str | None = None  # 'chart', 'image', 'fragmented_text'
     skip_thumbnail_reason: str | None = None  # 'single_large_image', 'text_only'
 
+    # Skipped/hidden in presentation mode (slideProperties.isSkipped)
+    is_skipped: bool = False
+
     # Warnings during extraction (missing objectId, etc.)
     warnings: list[str] = field(default_factory=list)
 
@@ -414,6 +429,7 @@ class FolderFile:
     id: str
     name: str
     mime_type: str
+    properties: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -426,6 +442,7 @@ class FolderListing:
     item_count: int
     types: list[str]          # Distinct MIME types from files (not folders)
     truncated: bool           # True if more than 300 items exist
+    next_page_token: str | None = None  # Opaque Drive cursor when truncated (mise-gajicu)
 
 
 @dataclass
@@ -499,6 +516,7 @@ class DriveSearchResult:
     # For cross-source linkage
     description: str | None = None
     email_context: EmailContext | None = None  # Populated for exfil'd files
+    properties: dict[str, str] = field(default_factory=dict)  # Public Drive tags (mise-vehojo)
 
 
 @dataclass
@@ -560,6 +578,8 @@ class DriveSearchResults:
     # short or empty result set may be partial. Distinct from `truncated`, which
     # is OUR cap on a search that matched more; this is THEIR abandonment.
     incomplete: bool = False
+    # Opaque Drive nextPageToken when truncated=True — pass back as cursor= (mise-gajicu).
+    next_page_token: str | None = None
 
 
 # ============================================================================
@@ -990,6 +1010,7 @@ class CalendarAttendee:
     response_status: str = "needsAction"  # needsAction, declined, tentative, accepted
     is_self: bool = False
     is_resource: bool = False  # Room/equipment booking
+    optional: bool = False
 
 
 @dataclass
@@ -1014,6 +1035,16 @@ class CalendarEvent:
     # API's ('outOfOffice', 'focusTime', 'workingLocation', 'default').
     transparency: str | None = None
     event_type: str | None = None
+    guests_can_modify: bool = False
+    location: str | None = None
+    created: str | None = None
+    updated: str | None = None
+    creator_email: str | None = None  # who put it in: often an assistant, not the organiser
+    visibility: str | None = None
+    series_id: str | None = None  # the repeating event this is one date of
+    time_zone: str | None = None  # the zone it was made in; start_time may be shown in another
+    original_start: str | None = None  # where this date of a series would have been
+    calendar: str | None = None  # whose calendar it was read from, set by the all-calendars read
 
 
 @dataclass

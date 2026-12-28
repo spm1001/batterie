@@ -23,7 +23,7 @@ from typing import Any, Literal
 DEPOSIT_DIR = ".mise"
 
 # Type aliases
-ContentType = Literal["slides", "doc", "sheet", "form", "gmail", "pdf", "docx", "xlsx", "pptx", "video", "image", "text", "web", "folder", "chat", "file"]
+ContentType = Literal["slides", "doc", "sheet", "form", "gmail", "pdf", "docx", "xlsx", "pptx", "video", "image", "text", "web", "folder", "chat", "file", "revisions", "revision"]
 
 
 def slugify(text: str, max_length: int = 50) -> str:

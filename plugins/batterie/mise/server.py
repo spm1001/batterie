@@ -44,7 +44,7 @@ from adapters.conversion import cleanup_orphaned_temp_files
 from logging_config import configure_call_logging, log_mcp_call
 from tools import do_search, do_fetch
 from tools.dispatch import DO_DESCRIPTION_FULL, DO_DESCRIPTION_REMOTE, run_operation
-from tools.confirm_gate import ConfirmGate
+from tools.confirm_gate import ConfirmGate, set_remote_mode_reader
 from tools.remote import REMOTE_ALLOWED_OPS, fetch_remote, search_remote
 from tools.search import VALID_TYPE_FILTERS, CANONICAL_TYPE_NAMES
 from validation import looks_like_drive_query
@@ -58,6 +58,7 @@ logger = logging.getLogger(__name__)
 # Uses sys.argv + env var because @mcp.tool() fires at import time, before
 # argparse runs in __main__. The argparse block in __main__ validates properly.
 _REMOTE_MODE = "--remote" in sys.argv or os.environ.get("MISE_REMOTE") == "1"
+set_remote_mode_reader(lambda: _REMOTE_MODE)
 
 # mcp 2.x runs sync (def) tool handlers on anyio worker threads, so tool
 # bodies run CONCURRENTLY — deliberately, since the thread-safety audit
@@ -127,32 +128,26 @@ def search(
     raw_query: str | None = None,
     time_min: str | None = None,
     time_max: str | None = None,
-    calendar_id: str | None = None, properties: dict[str, str] | None = None,
+    calendar_id: str | None = None, properties: dict[str, str] | None = None, cursor: str | None = None,
 ) -> dict[str, Any]:
     """
-    Search Drive, Gmail and more; results deposit in .mise/ — read that JSON for the full rows.
+    Search Drive, Gmail and more; results deposit in .mise/ — read that JSON for full rows.
 
     Args:
         query: Search terms. Optional when type or folder_id is set.
-        sources: ['drive', 'gmail'] — default: both (drive only in guest mode). Also: 'activity' (recent comments), 'calendar' (events, ±7 days unless time_min/time_max), 'people' (staff directory: role, reporting line), 'chat' (Google Chat) — grammar: mise://docs/search
+        sources: ['drive', 'gmail'] (default; drive only in guest mode). Also: 'activity' (comments), 'calendar' (±7d unless time_min/time_max), 'people' (directory), 'chat' (Google Chat) — grammar: mise://docs/search
         max_results: Maximum results per source
         base_path: Directory for deposits — pass your cwd
-        folder_id: Optional Drive folder ID to scope results to immediate children
-            only. Non-recursive; forces sources=['drive'] (Gmail has no folders).
-        type: Optional Drive file type filter. Applies to Drive only.
-            Values: folder, doc, spreadsheet, sheet, slides, presentation, pdf, image, video, form
-        raw_query: Drive query language, unescaped (Drive only; excludes other sources).
-            Use instead of query when you need what one fullText clause can't say:
-            `name contains`, `or`, `not`, `modifiedTime >`, `'x' in owners`.
-            `trashed = false` and any type/folder_id are ANDed on.
-            NB plain `query` is AND across words — one term the estate doesn't use returns zero.
-        time_min: Calendar window start — ISO date/datetime, any range (historical fine),
-            no query term needed ('what is in the diary 3–5 Aug?').
-        time_max: Window end; a bare date runs to the END of that day.
-        calendar_id: colleague's email (ACL-gated; forces sources=['calendar']); omitted = all calendars in your list, 'primary' = yours only.
-        properties: {key: value} — your events whose private properties (create_event properties=) all match; forces calendar, primary.
+        folder_id: Drive folder ID (immediate children only; forces sources=['drive']).
+        type: Drive file type: folder, doc, spreadsheet, sheet, slides, presentation, pdf, image, video, form.
+        raw_query: Drive query language, unescaped (Drive only): `name contains`, `or`, `not`, `modifiedTime >`, `'x' in owners`. `trashed = false` ANDed unless query mentions trashed. Plain `query` is AND across words.
+        time_min: Calendar window start (ISO date/datetime, any range, no query needed).
+        time_max: Window end; bare date runs to END of day.
+        calendar_id: colleague's email (forces calendar); omitted = all calendars, 'primary' = yours only.
+        properties: {key: value} private-property filter (forces calendar, primary).
+        cursor: Drive pagination cursor from previous cues.next_cursor (Drive only).
 
-    Returns: path (the deposited JSON), per-source counts, cues (scope notes, warnings).
+    Returns: path (deposited JSON), per-source counts, cues (scope notes, next_cursor, warnings).
     """
     if query.strip() and raw_query and raw_query.strip():
         return {"error": True, "kind": "invalid_input",
@@ -183,7 +178,7 @@ def search(
 
     call_params: dict[str, Any] = {"query": query, "sources": sources, "max_results": max_results}
     call_params.update({k: v for k, v in (("raw_query", raw_query), ("folder_id", folder_id), ("type", type), ("time_min", time_min),
-                                          ("time_max", time_max), ("calendar_id", calendar_id), ("properties", properties)) if v})
+                                          ("time_max", time_max), ("calendar_id", calendar_id), ("properties", properties), ("cursor", cursor)) if v})
 
     # ValueError from do_search is a boundary refusal with teaching text
     # (window vs sources/folder_id, garbage ISO bounds) — same conversion the
@@ -193,7 +188,7 @@ def search(
             return {"error": True, "kind": "invalid_input", "message": "properties= is not available in remote mode."}
         try:
             result = search_remote(query, sources, max_results, base_path, folder_id, type,
-                                   raw_query, time_min=time_min, time_max=time_max)
+                                   raw_query, time_min=time_min, time_max=time_max, cursor=cursor)
         except ValueError as e:
             result = {"error": True, "kind": "invalid_input", "message": str(e)}
         _log_search_result(call_params, result)
@@ -206,7 +201,7 @@ def search(
         result = do_search(query, sources, max_results, base_path=Path(base_path),
                            folder_id=folder_id, type=type, raw_query=raw_query,
                            time_min=time_min, time_max=time_max, calendar_id=calendar_id,
-                           properties=properties).to_dict()
+                           properties=properties, cursor=cursor).to_dict()
     except ValueError as e:
         result = {"error": True, "kind": "invalid_input", "message": str(e)}
     _log_search_result(call_params, result)
@@ -224,7 +219,7 @@ def _log_search_result(call_params: dict[str, Any], result: dict[str, Any]) -> N
 
 
 @mcp.tool(annotations=_READS_WORKSPACE)
-def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs: list[str] | None = None, recursive: bool = False, suggestions: str = "accepted", raw: bool = False, thumbnails: bool | None = None, crops: bool = True) -> dict[str, Any]:
+def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs: list[str] | None = None, recursive: bool = False, suggestions: str = "accepted", raw: bool = False, thumbnails: bool | None = None, crops: bool = True, cursor: str | None = None, revisions: bool | str = False) -> dict[str, Any]:
     """
     Fetch content to .mise/ — auto-detects type (Drive file, Gmail thread, folder, Chat space/thread).
 
@@ -232,7 +227,9 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
     cues.pointer naming the deposited artefact (per-tab CSV, content.md line, slide,
     comment); a dangling pointer is reported stale, and a bare id can say none of this.
     Pass base_path=cwd. Use attachment= for specific Gmail attachments (Office/PDF/image).
-    recursive=True on folders for full tree; tabs= for specific spreadsheet tabs.
+    recursive=True on folders for full tree; cursor= continues a truncated folder listing;
+    revisions=True lists Drive revision history (or revisions='<id>' fetches that past revision);
+    tabs= for specific spreadsheet tabs.
     Docs with suggested edits: suggestions='accepted' (default, applied) | 'original' | 'markup'.
     raw=True also deposits the untouched original bytes: a Gmail attachment's (with
     attachment=) or a Drive file's — an unextractable Drive binary (.sav, .zip, video)
@@ -243,16 +240,11 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
     skips slides' too. crops=False skips the crops (+ their content.md anchors).
     """
     call_params: dict[str, Any] = {"file_id": file_id}
-    if attachment:
-        call_params["attachment"] = attachment
-    if recursive:
-        call_params["recursive"] = True
-    if tabs:
-        call_params["tabs"] = tabs
+    for k, v in (("attachment", attachment), ("recursive", recursive), ("tabs", tabs), ("raw", raw), ("cursor", cursor), ("revisions", revisions)):
+        if v:
+            call_params[k] = v
     if suggestions != "accepted":
         call_params["suggestions"] = suggestions
-    if raw:
-        call_params["raw"] = True
     if thumbnails is not None:
         call_params["thumbnails"] = thumbnails
     if not crops:
@@ -265,14 +257,14 @@ def fetch(file_id: str, base_path: str = "", attachment: str | None = None, tabs
             return {"error": True, "kind": "invalid_input",
                     "message": "raw=True is not available in remote mode — binary content "
                                "cannot be returned inline."}
-        result = fetch_remote(file_id, base_path, attachment, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
+        result = fetch_remote(file_id, base_path, attachment, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops, cursor=cursor, revisions=revisions)
         _log_fetch_result(call_params, result)
         return result
 
     if not base_path:
         return {"error": True, "kind": "invalid_input",
                 "message": "base_path is required — pass your working directory so deposits land in your project, not the MCP server's directory"}
-    result = do_fetch(file_id, base_path=Path(base_path), attachment=attachment, recursive=recursive, tabs=tabs, suggestions=suggestions, raw=raw, thumbnails=thumbnails, crops=crops).to_dict()
+    result = do_fetch(file_id, base_path=Path(base_path), attachment=attachment, recursive=recursive, tabs=tabs, suggestions=suggestions, raw=raw, thumbnails=thumbnails, crops=crops, cursor=cursor, revisions=revisions).to_dict()
     _log_fetch_result(call_params, result)
     return result
 
@@ -311,7 +303,7 @@ def do(
     cc: str | None = None,
     include: list[str] | None = None,
     reply_all: bool = False,
-    role: str | None = None,
+    role: str | None = None, expires: str | None = None,
     confirm: bool = False,
     label: str | None = None,
     remove: bool = False,
@@ -332,7 +324,7 @@ def do(
     properties: dict[str, str] | None = None,
     color: str | None = None,
     visibility: str | None = None,
-    transparency: str | None = None, count: int | None = None,
+    transparency: str | None = None, count: int | None = None, guests_can_modify: bool | None = None,
     confirm_gate: ConfirmGate = None,  # resolved by mcp, never a wire param
 ) -> dict[str, Any]:
     """Act on Google Workspace."""
@@ -343,7 +335,7 @@ def do(
         ("title", title), ("doc_type", doc_type), ("folder_id", folder_id),
         ("file_id", file_id), ("destination_folder_id", destination_folder_id),
         ("source", source), ("file_path", file_path), ("page_setup", page_setup), ("find", find), ("to", to), ("subject", subject),
-        ("cc", cc), ("label", label), ("role", role), ("remove", remove),
+        ("cc", cc), ("label", label), ("role", role), ("expires", expires), ("remove", remove),
         ("reply_all", reply_all), ("confirm", confirm),
         ("comment_id", comment_id), ("action", action), ("force", force),
         ("supersede", supersede), ("range", range), ("tab", tab), ("anchor", anchor), ("suggest", suggest), ("quote", quote),
@@ -351,9 +343,9 @@ def do(
         ("location", location), ("meet", meet), ("recurrence", recurrence),
         ("send_updates", send_updates), ("duration", duration),
         ("properties", properties), ("color", color),
-        ("visibility", visibility), ("transparency", transparency), ("count", count),
+        ("visibility", visibility), ("transparency", transparency), ("count", count), ("guests_can_modify", guests_can_modify),
     ]:
-        if v is not None and (v is not False or k == "meet"):  # meet=False removes (mise-tijeko)
+        if v is not None and (v is not False or k in ("meet", "guests_can_modify")):  # False is an instruction (mise-tijeko)
             call_params[k] = v
     if restore_comment is False:
         call_params["restore_comment"] = False
@@ -397,7 +389,7 @@ def do(
         "source": source, "base_path": base_path, "file_path": file_path,
         "find": find,
         "to": to, "subject": subject, "cc": cc, "include": include,
-        "reply_all": reply_all, "role": role, "confirm": confirm,
+        "reply_all": reply_all, "role": role, "expires": expires, "confirm": confirm,
         "label": label, "remove": remove,
         "comment_id": comment_id, "action": action,
         "page_setup": page_setup, "force": force,
@@ -408,6 +400,7 @@ def do(
         "send_updates": send_updates, "duration": duration,
         "properties": properties, "color": color,
         "visibility": visibility, "transparency": transparency, "optional_attendees": optional_attendees, "count": count,
+        "guests_can_modify": guests_can_modify,
         "_elicit": confirm_gate,  # what the confirm dialog asked and what came back (tools/confirm_gate.py)
     }
 

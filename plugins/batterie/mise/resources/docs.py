@@ -194,6 +194,7 @@ the chronological HEAD — advance `time_min` past the last event to page.
 No `calendar_id` = EVERY calendar in your list (shared too); `cues.calendars_read` names
 them, and reads "N of M … K could not be read" + `cues.calendars_failed` when one refused —
 a null is "none on these", never "none anywhere". `cues.calendar_scope` = re-consent needed.
+Rows leave out what is ordinary: no `series_id` = doesn't repeat, no `event_type` = a plain meeting, no `put_in_by` = the organiser made it. Times are on your clock; `made_in_zone` = made in another, `moved_from` = this week was moved, `last_day` = an all-day event's real end.
 
 ## sources=['chat'] — Google Chat
 
@@ -360,7 +361,7 @@ Fetch content to filesystem. Writes to `.mise/` in current directory.
 | `tabs` | list[str] | Tab names to fetch from a spreadsheet (default: all tabs) |
 | `suggestions` | str | Google Docs suggested-edit view: `accepted` (default), `original`, `markup` |
 | `recursive` | bool | Folder IDs only: full indented tree, depth 5 (default: immediate listing) |
-| `raw` | bool | Also deposit the untouched original bytes: a Gmail attachment's (with `attachment=`) or a non-native Drive file's (an unextractable Drive binary deposits its bytes instead of refusing; Google-native files warn, having none) |
+| `raw` | bool | Also deposit the untouched original bytes: a Gmail attachment's (with `attachment=`; unextractable binaries like `.zip` deposit raw bytes with zip member listing; `.eml` renders as markdown) or a non-native Drive file's (Google-native files warn, having none) |
 | `thumbnails` | bool | Pictures of PDF pages and slides. Unset: chosen slides yes, PDF pages no, and `cues.page_pictures` says so. True adds a picture of every PDF page (about 0.6s each); False skips slides' too |
 | `crops` | bool | Default True. False also skips PDF embedded-graphic crop extraction and its content.md `exhibit:` anchors — the other text-only lever (10-PDF corpus walk 325s → 32s, measured 2026-08-24). Extracted text is identical either way |
 
@@ -399,6 +400,7 @@ fires when suggestions are present.
 | Google Forms | markdown + structure.json | Questions, sections, grids, quiz scoring |
 | Gmail threads | markdown | Signature stripping, attachment list |
 | Chat space / DM / thread | markdown | Newest 200 (thread: 500), newest last; names, UTC times, replies under their thread, unread marked |
+| Calendar event (its link) | markdown | When, guests and replies, full description, attachments |
 | **Drive folders** | **markdown** | **Directory listing: subfolders with IDs, files grouped by type** |
 | PDFs | markdown | Hybrid: markitdown → Drive fallback |
 | DOCX/XLSX/PPTX | markdown/CSV | Via Drive conversion |
@@ -437,6 +439,7 @@ The tool auto-detects input type:
 - Drive URLs (docs.google.com, sheets.google.com, slides.google.com, drive.google.com)
 - Gmail URLs (mail.google.com) — a `#chat/space/…` or `#chat/dm/…` one reads Google Chat
 - Chat: `spaces/<id>[/threads/<id> | /messages/<id>]`, chat.google.com/room/… and /dm/…
+- Calendar event links (calendar.google.com/…/eventedit/…, …/event?eid=…)
 - Gmail API IDs (16-character hex)
 - Drive file IDs (default)
 
@@ -473,8 +476,9 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 | `copy` | Duplicate file(s) into a folder — originals untouched | `file_id` (str or list), `folder_id` (optional), `title` (optional) |
 | `move` | Move file to different folder | `file_id`, `folder_id` |
 | `rename` | Rename a file in-place | `file_id`, `title` |
-| `share` | Share file with people by email | `file_id`, `to` |
-| `overwrite` | Replace full document content (Sheets: CSV content, `range=` aims a tab or cells; Forms: YAML/JSON spec replaces all questions) | `file_id`, plus `content` OR `source` OR `file_path` |
+| `share` | Share file with people by email (also upgrades/downgrades existing direct roles and sets `expires=`) | `file_id`, `to` |
+| `unshare` | Revoke Drive access from email(s), `'anyone'` (public link), `'domain'`, or permission ID (confirm-gated; names ancestor folder if inherited) | `file_id`, `to` |
+| `overwrite` | Replace full document content (Docs: refuses if changed since last fetch unless `supersede=True`; Sheets: CSV content, `range=` aims a tab or cells; Forms: YAML/JSON spec replaces all questions) | `file_id`, plus `content` OR `source` OR `file_path` |
 | `prepend` | Insert text at start of document; on a Sheet, insert rows/columns BEFORE the one `range=` names | `file_id`, `content`; Sheets: `range=`, `content` (CSV) or `count=` |
 | `append` | Insert text at end of document — or, with `tab='Title'`, place it in a NEW tab (Doc: plain text; Sheet: CSV); on a Sheet with `range=`, insert rows/columns AFTER the one named | `file_id`, `content`; Sheets: `range=`, `content` (CSV) or `count=` |
 | `replace_text` | Find and replace text — applies across ALL tabs, Docs and Sheets alike (Sheets: formulas untouched); on a Gmail draft id, edits just that text in place (see Draft) | `file_id`, `find`, `content` — or `remove=True` instead of `content` to delete every match (an omitted `content` refuses, never deletes); drafts: `count` |
@@ -487,7 +491,7 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 | `comment_reply` | Reply to / resolve / reopen a Drive file comment | `file_id`, `comment_id`, plus `content` and/or `action` |
 | `trash` | Trash Drive file(s) / discard Gmail draft(s); with `range=` on a Sheet, delete whole rows/columns (confirm-gated) | `file_id` (single or list; routed by ID shape); Sheets: one id + `range=` |
 | `format` | Give a Sheet tab or block a named look: `tidy` (header styled, frozen, filtered, columns sized), `table` (native Sheets table), `plain` (undo tidy) | `file_id`, `action`; `range=` 'Tab' or 'Tab!A1:H20' (optional on a one-tab sheet) |
-| `respond` | Accept/decline/tentative a calendar invite | `file_id` (invite thread ID or event ID), `action` |
+| `respond` | Accept/decline/tentative a calendar invite, or a list of them | `file_id` (invite thread ID or event ID, or a list), `action` |
 | `create_event` | Book a calendar event (attendees, Meet, recurrence, Drive attachments) | `title`, `time_min`, `time_max`; attendees ⇒ confirm gate |
 | `update_event` | Edit an event — description/title/location direct, time/attendees/recurrence/Meet gated | `file_id` (event ID or invite thread ID) |
 | `delete_event` | Delete your own guest-less events (holds) — preview, then `confirm=True` | `file_id` (event ID or list) |
@@ -512,7 +516,7 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 
 **Reply draft** fetches a thread, infers recipients from the last message, adds threading headers (In-Reply-To, References), and creates a draft in the correct conversation. Recipients auto-populated; use `reply_all=True` to Cc all original recipients (an explicit `cc` is added to them, not swapped in). Auto-appends the Gmail signature like `draft` — no sign-off in `content`. **Quoted original:** the message being answered is quoted beneath the signature in both MIME parts, as Gmail's Reply does, built from that message's original HTML and text (so its own nested history comes along) — `quote='none'` leaves the reply bare; `cues.quoted` confirms it, and warnings name inline images reduced to alt text and an answered message that quotes none of the thread's earlier ones. `draft` with `file_id` on a reply draft keeps it as it was — re-quoted if it carried a quote, bare if not — unless `quote=` says otherwise. **Superseded-draft guard:** if the thread already carries a draft, the call refuses and names it (Gmail renders only one draft inline per conversation, so a silent second draft hides where the user hits Send). Update the existing draft via `draft` with `file_id=<draft_id>`, or pass `supersede=True` to discard existing thread drafts and create fresh (permanent; rejected in remote mode).
 
-**Share** is a two-step operation (confirm gate). First call returns a preview showing what would happen. Second call with `confirm=True` executes. This ensures the user approves before files become visible to others. In a client that renders MCP elicitation (Claude Code's interactive TUI), the first call instead shows the human a dialog carrying the preview's `message`: an accept executes and `cues.confirm_gate` names the mechanism (never "the human approved"); a decline returns the preview with `confirm_required` withdrawn. The preview's `message` names the file and role on its first line (`Share 'NAME' as ROLE with:`), then every recipient on lines of their own. The dialog is raised only when the whole message fits it (4 lines of 74 columns, an 80-column terminal — Claude Code clips beyond that); a longer preview (cued `no dialog:`), a cancelled dialog or a client without the capability gets the two-step flow. An accept shares whatever file the call names, even if it was renamed while the dialog waited. Default role is `reader` (least privilege). Notification emails are suppressed.
+**Share / Unshare** are two-step confirm-gated operations. First call returns a preview; second call with `confirm=True` executes (or in an elicitation-capable client, a dialog carrying the preview's `message`, raised when it fits 4 lines of 74 columns). `share` defaults to `reader`, suppresses notification emails (falling back to Google's invite email only when required for non-Google accounts), updates/downgrades existing direct permissions via PATCH, and accepts `expires=` (RFC 3339 with timezone or `YYYY-MM-DD`, user/group shares only). `unshare` revokes direct grants by email, `'anyone'`, `'domain'`, or permission ID, and refuses inherited grants loudly naming the ancestor folder that owns them.
 
 **Archive/star/label** modify Gmail thread labels. Label names are resolved to IDs automatically (case-insensitive). Use `remove=True` with label to remove instead of add. All three accept `file_id` as a list for batch operations — returns per-thread results (like `move`).
 
@@ -526,7 +530,7 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 
 **Delete_event** removes events from your own calendar — built for releasing holds. It takes an event id or a list, returns a preview (each event's title and time) unless `confirm=True`, and deletes with no emails. v1 refuses, for the whole call, any event you don't organise (decline it with `respond`), any event with guests (cancelling a meeting emails them — use the Calendar UI) and any recurring series (one instance by its own id is fine). Deleted events sit in the calendar's bin for 30 days.
 
-**Update_event** edits an event — `file_id` is the Calendar event id or the invite's Gmail thread id (resolved like `respond`). Gate grain is blast radius: **structural** changes (both `time_min`+`time_max` to move it, `recurrence` — including converting a single event into a series, `attendees` which are always ADDED never removed, `optional_attendees` which adds new people as optional and demotes existing guests (naming someone already on the event in `attendees` stays a no-op), `meet=True` to add a Meet link or `meet=False` to remove one) preview first and email attendees on confirm (`send_updates` default `all`; the same elicitation dialog as create_event where the client renders one); **cosmetic** changes (`content` = replace description, `title`, `location`, `include` = add attachments, `properties` = add/overwrite queryable key-values — existing keys merge, never wiped, so it backfills stamps on pre-existing events, `color` = recolour by name or 1–11, `visibility`, `transparency` = busy/free) execute directly and quietly (`send_updates` default `none`). `cues.previous` carries the old values — events have no version history, so that cue is the undo reference. Guests can only add attendees (when the organiser allows it); everything else needs the organiser. **Promoting a hold** is one call: on a guest-less event you organise, `title` + `content` + `attendees` + `optional_attendees` land in one patch and one invite email, with a Meet link by default (rides the preview's `Add:` line as `+ Meet`; `meet=False` skips it) and you added as an accepted guest (`+ you`; the API never adds the organiser itself). A required↔optional flip is structural, so it emails guests by default; pass `send_updates='none'` for a quiet one.
+**Update_event** edits an event — `file_id` is the Calendar event id or the invite's Gmail thread id (resolved like `respond`). Gate grain is blast radius: **structural** changes (both `time_min`+`time_max` to move it, `recurrence` — including converting a single event into a series, `attendees` which are always ADDED never removed, `optional_attendees` which adds new people as optional and demotes existing guests (naming someone already on the event in `attendees` stays a no-op), `meet=True` to add a Meet link or `meet=False` to remove one) preview first and email attendees on confirm (`send_updates` default `all`; the same elicitation dialog as create_event where the client renders one); **cosmetic** changes (`content` = replace description, `title`, `location`, `include` = add attachments, `properties` = add/overwrite queryable key-values — existing keys merge, never wiped, so it backfills stamps on pre-existing events, `color` = recolour by name or 1–11, `visibility`, `transparency` = busy/free) execute directly and quietly (`send_updates` default `none`). `cues.previous` carries the old values — events have no version history, so that cue is the undo reference. A new description refuses if someone rewrote the old one since mise read it (`supersede=True` after merging). Guests can only add attendees (when the organiser allows it); everything else needs the organiser. **Promoting a hold** is one call: on a guest-less event you organise, `title` + `content` + `attendees` + `optional_attendees` land in one patch and one invite email, with a Meet link by default (rides the preview's `Add:` line as `+ Meet`; `meet=False` skips it) and you added as an accepted guest (`+ you`; the API never adds the organiser itself). A required↔optional flip is structural, so it emails guests by default; pass `send_updates='none'` for a quiet one.
 
 **Freebusy** answers "when can these people meet" as data: per-person busy blocks over `time_min`..`time_max`, plus — when `duration` (minutes) is given — computed common free slots (weekdays 09:00–17:30 in the user's timezone), plus each person's office days from their workingLocation events where their sharing allows. Two honesty cues to respect: people in `not_visible` are EXCLUDED from the slot arithmetic (their sharing hides even free/busy — a slot may clash with them), and "location not visible" means their sharing is free/busy-only, never "not in the office". Needs calendar.readonly (or calendar.freebusy, held by tokens minted 2026-08-19 to 2026-10-24): a token with neither 403s here with re-auth advice while every other calendar call still works.
 
@@ -543,16 +547,16 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 | `title` | str | None | create, rename, copy (rename the copy; single-file only) |
 | `doc_type` | str | 'doc' | create ('doc', 'sheet', 'file', 'folder', 'form'). 'file' uploads as-is — MIME inferred from title extension. 'folder' creates an empty folder (no content needed). 'form' creates a Google Form from a YAML/JSON spec (`content` or `file_path`; `folder_id` places it). |
 | `folder_id` | str | None | create, move, copy (target folder — canonical name; optional for copy) |
-| `file_id` | str | None | copy (str or list), move, rename, share, overwrite, prepend, append, replace_text (or a Gmail draft ID), trash (str or list), draft (draft ID — update in place) |
+| `file_id` | str | None | copy (str or list), move, rename, share, unshare, overwrite, prepend, append, replace_text (or a Gmail draft ID), trash (str or list), draft (draft ID — update in place) |
 | `destination_folder_id` | str | None | move (deprecated alias for `folder_id`; both naming different folders refuses) |
 | `source` | str | None | create, overwrite (path to deposit folder) |
 | `file_path` | str | None | create, overwrite (any readable local path — `/tmp`, `~/scratch` etc. all fine; no deposit needed) |
 | `base_path` | str | None | Required with source or file_path (your cwd) |
-| `page_setup` | str | None | create ('pageless' for pageless Google Docs; 'plain' skips the tidy look on a new sheet) |
+| `page_setup` | str | None | create ('pageless' or 'a4' with 2cm margins & markdown-import cleanup for Google Docs; 'plain' skips the tidy look on a new sheet) |
 | `find` | str | None | replace_text (case-sensitive). With a Gmail draft id, `count` (int, default 1) is how many times `find` must match in EACH body part, or nothing is written |
 | `tab` | str | None | append — place `content` in a NEW tab of this title: on a Doc plain text, on a Sheet CSV from A1 (an existing title refuses); existing tabs untouched |
-| `role` | str | 'reader' | share ('reader', 'writer', 'commenter') |
-| `confirm` | bool | False | share, and trash with `range=` (must be True to execute — first call previews) |
+| `role` | str | 'reader' | share ('reader', 'writer', 'commenter'); updates/downgrades existing direct grants; optional `expires` (ISO date or RFC 3339 with timezone) for timed grants |
+| `confirm` | bool | False | share, unshare, and trash with `range=` (must be True to execute — first call previews) |
 | `comment_id` | str | None | comment_reply (the comment thread to reply to — from `comments.md`) |
 | `anchor` | str | None | comment (where to attach it: `'slide 3'` on a deck, `'Sheet1!B12'` on a workbook, quoted text in a Doc — the spellings `comments.md` prints; omit for a panel-only thread) |
 | `action` | str | None | comment_reply ('resolve' or 'reopen'; omit for a plain reply), respond ('accept', 'decline', 'tentative') |
@@ -561,7 +565,7 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 
 | Param | Type | Default | Used by |
 |-------|------|---------|---------|
-| `to` | str | None | draft (recipient email), share (email to share with; comma-separated for multiple), comment (ONE address to assign the anchored thread to) |
+| `to` | str | None | draft (optional on create — omit to fill recipients in Gmail), reply_draft (explicit recipient; mise anchors on the last message they were on), share (comma-separated emails), unshare (email, `'anyone'`, `'domain'`, or permission ID), comment (ONE address to assign an anchored thread to) |
 | `subject` | str | None | draft (email subject line) |
 | `cc` | str | None | draft, reply_draft (CC addresses, comma-separated; with reply_all they are added to the inferred Cc) |
 | `include` | list[str] | None | draft, reply_draft (Drive file IDs — resolved to formatted links in body) |
@@ -586,6 +590,7 @@ Act on Google Workspace — create, move, edit documents, and draft emails.
 | `color` | str | None | create_event, update_event (event colour — name like 'tomato' or id '1'–'11') |
 | `visibility` | str | None | create_event, update_event ('default', 'public', 'private') |
 | `transparency` | str | None | create_event, update_event ('opaque'/'busy' blocks the slot; 'transparent'/'free' doesn't) |
+| `guests_can_modify` | bool | None | create_event, update_event (True lets guests move or edit the event themselves; Google's default is no) |
 | `confirm` | bool | False | create_event (with attendees), update_event (structural changes) — first call previews |
 
 ## Deposit-Then-Publish (source param)
@@ -650,15 +655,10 @@ do(operation="move", file_id="1abc...", folder_id="1xyz...")
 # Rename a file
 do(operation="rename", file_id="1abc...", title="Final Q4 Report")
 
-# Share a file — step 1: preview (returns what would happen)
-do(operation="share", file_id="1abc...", to="alice@example.com")
-# → {"preview": true, "message": "Share 'Report' as reader with:\nalice@example.com", ...}
-
-# Share a file — step 2: execute after user approves
-do(operation="share", file_id="1abc...", to="alice@example.com", confirm=True)
-
-# Share with multiple people as writer
-do(operation="share", file_id="1abc...", to="alice@example.com, bob@example.com", role="writer", confirm=True)
+# Share / unshare — step 1 previews; confirm=True executes (supports expires=, role downgrade, 'anyone')
+do(operation="share", file_id="1abc...", to="alice@example.com", role="writer", expires="2026-12-31")
+do(operation="share", file_id="1abc...", to="alice@example.com", role="reader", confirm=True)
+do(operation="unshare", file_id="1abc...", to="anyone", confirm=True)
 
 # Overwrite document content (replaces everything)
 do(operation="overwrite", file_id="1abc...", content="# New Content\\n\\nFresh start.")

@@ -98,7 +98,7 @@ FILE_METADATA_FIELDS = (
     "parents,"
     "shortcutDetails(targetId,targetMimeType),"  # fetch follows shortcuts (mise-rosifa)
     "capabilities(canDownload),downloadRestrictions,driveId,"  # refuse-before-download, with the why (mise-radija)
-    "description"  # Contains Message ID for exfil'd email attachments
+    "description,properties"  # description: exfil'd email Message ID; properties: public tags (mise-vehojo)
 )
 
 # Fields for search results
@@ -124,7 +124,7 @@ SEARCH_RESULT_FIELDS = (
     # Shared Drive files have NO owners — the only author signal (mise-tanoti)
     "lastModifyingUser(displayName,emailAddress),"
     "webViewLink,"
-    "description"  # Contains Message ID for exfil'd email attachments
+    "description,properties"  # description: exfil'd email Message ID; properties: public tags (mise-vehojo)
     ")"
 )
 
@@ -289,34 +289,15 @@ def search_files(
     max_results: int = 20,
     include_shared_drives: bool = True,
     folder_id: str | None = None,
+    page_token: str | None = None,
 ) -> DriveSearchResults:
-    """
-    Search for files in Drive, paginating to max_results.
-
-    Args:
-        query: Drive search query (e.g., "fullText contains 'budget'")
-        max_results: Maximum number of results. Honoured past 100 — the API's
-            per-page ceiling is 100, so anything larger is fetched page by page.
-        include_shared_drives: Whether to search shared drives
-        folder_id: Optional folder ID to scope results to immediate children only.
-            Non-recursive — only files directly inside this folder are returned.
-
-    Returns:
-        DriveSearchResults — results plus an EXACT `truncated` flag (a surviving
-        nextPageToken means more matched, whatever the result count says) and an
-        `incomplete` flag (Google's own incompleteSearch: some corpora were not
-        covered, so a zero may be partial rather than a population).
-
-    Raises:
-        MiseError: On API failure
-    """
+    """Search Drive files, paginating to max_results (or continuing from page_token)."""
     if folder_id is not None:
         query = f"{query} AND '{folder_id}' in parents"
 
     client = get_sync_client()
 
     results: list[DriveSearchResult] = []
-    page_token: str | None = None
     pages = 0
     truncated = False
     incomplete = False
@@ -368,6 +349,7 @@ def search_files(
                     web_view_link=file.get("webViewLink"),
                     description=description,
                     email_context=email_context,
+                    properties=file.get("properties") or {},
                 )
             )
 
@@ -379,7 +361,8 @@ def search_files(
             break
 
     return DriveSearchResults(
-        results=results[:max_results], truncated=truncated, incomplete=incomplete
+        results=results[:max_results], truncated=truncated, incomplete=incomplete,
+        next_page_token=page_token if truncated else None,
     )
 
 
@@ -465,8 +448,8 @@ def upload_file_content(file_id: str, content: bytes, mime_type: str) -> dict[st
     )
 
 
-# Fields for folder listing — name, ID, and MIME type is all we need
-FOLDER_LIST_FIELDS = "nextPageToken,files(id,name,mimeType)"
+# Fields for folder listing — name, ID, MIME type, and public properties
+FOLDER_LIST_FIELDS = "nextPageToken,files(id,name,mimeType,properties)"
 
 # Max pages to fetch eagerly (3 pages × 100 items = 300 items)
 FOLDER_LIST_MAX_PAGES = 3
@@ -474,31 +457,14 @@ FOLDER_LIST_PAGE_SIZE = 100
 
 
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
-def list_folder(folder_id: str) -> FolderListing:
-    """
-    List direct children of a Drive folder.
-
-    Fetches up to 3 pages (300 items) ordered by name. Does not recurse.
-
-    CRITICAL: Both supportsAllDrives=True AND includeItemsFromAllDrives=True
-    are required for shared drives — omitting either returns 0 results with no error.
-
-    Args:
-        folder_id: The folder's Drive file ID
-
-    Returns:
-        FolderListing with subfolders, files, counts, types, and truncation flag.
-
-    Raises:
-        MiseError: On API failure
-    """
+def list_folder(folder_id: str, *, page_token: str | None = None) -> FolderListing:
+    """List direct children of a Drive folder (up to 300 items per cursor page)."""
     client = get_sync_client()
 
     query = f"'{folder_id}' in parents and trashed = false"
 
     subfolders: list[FolderItem] = []
     files: list[FolderFile] = []
-    page_token: str | None = None
     pages_fetched = 0
     truncated = False
 
@@ -525,6 +491,7 @@ def list_folder(folder_id: str) -> FolderListing:
                     id=item["id"],
                     name=item.get("name", ""),
                     mime_type=item.get("mimeType", ""),
+                    properties=item.get("properties") or {},
                 ))
 
         page_token = response.get("nextPageToken")
@@ -544,6 +511,7 @@ def list_folder(folder_id: str) -> FolderListing:
         item_count=len(subfolders) + len(files),
         types=types,
         truncated=truncated,
+        next_page_token=page_token if truncated else None,
     )
 
 

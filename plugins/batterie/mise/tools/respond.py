@@ -83,11 +83,25 @@ def _resolve_event_from_thread(thread_id: str) -> tuple[dict | None, dict | str]
     )
 
 
+def _respond_to_each(file_ids: list[str], action: str | None) -> dict:
+    """The same answer to several invites, each reported on its own (mise-en-space-wesisu)."""
+    results = []
+    for one in dict.fromkeys(file_ids):
+        done = do_respond(one, action)
+        results.append(
+            {"file_id": one, "ok": True, "title": done.title, **done.cues} if isinstance(done, DoResult)
+            else {"file_id": one, "ok": False, "error": done["message"]}
+        )
+    good = sum(r["ok"] for r in results)
+    return {"operation": "respond", "batch": True, "total": len(results), "succeeded": good,
+            "failed": len(results) - good, "results": results}
+
+
 def do_respond(
-    file_id: str | None = None,
+    file_id: str | list[str] | None = None,
     action: str | None = None,
 ) -> DoResult | dict:
-    """Accept, decline, or tentatively respond to a calendar invite."""
+    """Accept, decline, or tentatively respond to a calendar invite, or several."""
     status = _ACTION_TO_STATUS.get(action or "")
     if status is None:
         return _error(
@@ -97,6 +111,8 @@ def do_respond(
         )
 
     assert file_id is not None  # dispatch REQUIRED_PARAMS guarantees presence
+    if isinstance(file_id, list):
+        return _respond_to_each(file_id, action)
     disclosure: dict = {}
     try:
         if is_gmail_api_id(file_id):

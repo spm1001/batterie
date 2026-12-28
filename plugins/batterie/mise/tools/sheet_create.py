@@ -29,6 +29,22 @@ from models import DoResult, MiseError
 from tools.sheet_edit import _quote_tab as quote_tab
 
 
+def needs_sheets_api_csv_write(csv_text: str) -> bool:
+    """True when Drive's text/csv delimiter heuristic would split on semicolons (mise-fupoho).
+
+    Drive guesses `;` as the delimiter when semicolons outnumber or equal commas
+    (notably 1-column CSVs with semicolons inside text). Parsing locally with
+    Python's csv.reader and writing via Sheets API values.update avoids that trap.
+    """
+    return ";" in csv_text and csv_text.count(";") >= csv_text.count(",")
+
+
+def write_csv_via_sheets_api(spreadsheet_id: str, csv_text: str) -> None:
+    """Parse comma-delimited CSV locally and write into tab 1 via Sheets API."""
+    if values := csv_text_to_values(csv_text):
+        update_sheet_values(spreadsheet_id, range_="A1", values=values)
+
+
 def finish_multi_tab_sheet(result: DoResult, tabs: list[tuple[str, str]]) -> DoResult:
     """Rename tab 1, add and fill tabs 2..n, re-enter tab 1's formulas, read back.
 

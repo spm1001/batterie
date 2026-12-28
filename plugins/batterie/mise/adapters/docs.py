@@ -37,7 +37,7 @@ _DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files"
 DOCUMENT_FIELDS = (
     "documentId,"
     "title,"
-    "tabs(tabProperties,documentTab(body,inlineObjects,lists,footnotes))"
+    "tabs(tabProperties,documentTab(body,documentStyle,inlineObjects,lists,footnotes))"
 )
 
 # suggestions= param → Docs API suggestionsViewMode. The first call always uses
@@ -153,6 +153,36 @@ def _apply_checkbox_states(client: Any, document_id: str, data: DocData) -> None
     warning = annotate_checkbox_states(data.tabs, states)
     if warning:
         data.adapter_warnings.append(warning)
+
+
+def _parse_page_setup(doc: dict[str, Any]) -> dict[str, Any] | None:
+    """Summarise tab 0's documentStyle (page size, margins, paginated vs pageless)."""
+    tabs = doc.get("tabs") or []
+    dstyle = (tabs[0].get("documentTab") or {}).get("documentStyle") if tabs else doc.get("documentStyle")
+    if not isinstance(dstyle, dict) or not dstyle:
+        return None
+    mode = ((dstyle.get("documentFormat") or {}).get("documentMode") or "PAGES").lower()
+    ps = dstyle.get("pageSize") or {}
+    w = (ps.get("width") or {}).get("magnitude")
+    h = (ps.get("height") or {}).get("magnitude")
+    out: dict[str, Any] = {"mode": mode}
+    if w and h:
+        out["width_pt"] = round(float(w), 2)
+        out["height_pt"] = round(float(h), 2)
+        if abs(float(w) - 595.28) <= 3 and abs(float(h) - 841.89) <= 3:
+            out["page_size"] = "A4"
+        elif abs(float(w) - 612) <= 3 and abs(float(h) - 792) <= 3:
+            out["page_size"] = "US Letter"
+        else:
+            out["page_size"] = f"{round(float(w))}x{round(float(h))}pt"
+    margins = {
+        k[6:].lower(): round(float(dstyle[k]["magnitude"]), 1)
+        for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")
+        if isinstance(dstyle.get(k), dict) and dstyle[k].get("magnitude") is not None
+    }
+    if margins:
+        out["margins_pt"] = margins
+    return out
 
 
 def _build_tabs(doc: dict[str, Any]) -> list[DocTab]:
@@ -293,6 +323,7 @@ def fetch_document(document_id: str, suggestions: str = "accepted") -> DocData:
         tabs=tabs,
         suggestion_count=suggestion_count,
         suggestions_mode=suggestions,
+        page_setup=_parse_page_setup(doc),
     )
     doc_data.adapter_warnings.extend(adapter_warnings)
 

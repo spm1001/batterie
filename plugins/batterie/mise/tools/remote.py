@@ -34,7 +34,7 @@ def search_remote(
     query: str, sources: list[str] | None, max_results: int,
     base_path: str, folder_id: str | None, type: str | None = None,
     raw_query: str | None = None, time_min: str | None = None,
-    time_max: str | None = None,
+    time_max: str | None = None, cursor: str | None = None,
 ) -> dict[str, Any]:
     """
     Remote search: deposit to temp dir, return full results inline.
@@ -52,7 +52,7 @@ def search_remote(
     try:
         result = do_search(query, sources, max_results, base_path=effective_base,
                            folder_id=folder_id, type=type, raw_query=raw_query,
-                           time_min=time_min, time_max=time_max)
+                           time_min=time_min, time_max=time_max, cursor=cursor)
         # Strip the path — remote clients can't read it. This triggers
         # SearchResult.to_dict() to return full results inline.
         result.path = None
@@ -62,7 +62,7 @@ def search_remote(
             shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-def fetch_remote(file_id: str, base_path: str, attachment: str | None, *, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool | None = None, crops: bool = True) -> dict[str, Any]:
+def fetch_remote(file_id: str, base_path: str, attachment: str | None, *, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool | None = None, crops: bool = True, cursor: str | None = None, revisions: bool | str = False) -> dict[str, Any]:
     """
     Remote fetch: deposit to temp dir, read content back inline, clean up.
 
@@ -76,7 +76,7 @@ def fetch_remote(file_id: str, base_path: str, attachment: str | None, *, recurs
         temp_dir = tempfile.mkdtemp(prefix="mise-remote-")
         effective_base = Path(temp_dir)
     try:
-        result = do_fetch(file_id, base_path=effective_base, attachment=attachment, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
+        result = do_fetch(file_id, base_path=effective_base, attachment=attachment, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops, cursor=cursor, revisions=revisions)
 
         if not isinstance(result, FetchResult):
             return result.to_dict()

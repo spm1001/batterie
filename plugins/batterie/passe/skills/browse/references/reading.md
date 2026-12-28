@@ -2,7 +2,7 @@
 
 ## `fetch` and `extract`
 
-`passe fetch URL` tries plain HTTP first and starts Chrome only if that isn't good enough. The summary says which happened: `fast_path`, and `fast_path_reason` when Chrome took over. It doesn't use Chrome's sign-ins for that, so for a page behind one use a script: `passe run -c 'goto URL; extract'`, which always reads the page as Chrome shows it.
+`passe fetch URL` tries plain HTTP first and starts Chrome only if that isn't good enough. The summary says which happened: `fast_path`, and `fast_path_reason` when Chrome took over. It doesn't use Chrome's sign-ins or cookies for that, so for a page behind one (or one already cleared in Chrome) pass `--browser`: `passe fetch --browser URL`, or use a script (`passe run -c 'goto URL; extract'`).
 
 Exit codes for `fetch`: 0 fine; 1 you got something, but it's thin or `blocked`; 2 it failed.
 

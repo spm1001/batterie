@@ -13,7 +13,7 @@ from typing import Any
 from cues_util import with_identity
 from tools.elicit import dialog_lines
 from tools.event_clock import describe_when
-from tools.events_util import extract_meet_link
+from tools.events_util import description_lines, extract_meet_link
 
 STRUCTURAL = "structural"
 COSMETIC = "cosmetic"
@@ -42,6 +42,7 @@ class Edit:
     meet: bool | None = None  # effective: True adds, False removes, None leaves alone
     meet_defaulted: bool = False  # meet was None and guests joined a guestless event
     adds_organiser: bool = False  # a hold becoming a meeting: you join it, accepted
+    new_text: dict[str, str | None] = field(default_factory=dict)  # title, location, description as they'd become
 
 
 _UPDATE_EMAILS = {
@@ -85,13 +86,20 @@ def _preview_message(edit: Edit, described: dict[str, Any]) -> str:
         lines.append(f"Make optional: {', '.join(described['make_optional'])}")
     if "meet" in described and not (add and edit.meet_defaulted):
         lines.append(f"Meet: {described['meet']}")
-    if "also_cosmetic" in described:
-        lines.append(f"Also: {', '.join(described['also_cosmetic'])}")
+    for name in ("title", "location"):  # the words themselves, not just "title" (mise-en-space-jicoki)
+        if edit.new_text.get(name) is not None:
+            lines.append(f"New {name}: {edit.new_text[name] or '(blank)'}")
+    also = [c for c in described.get("also_cosmetic", []) if edit.new_text.get(c) is None]
+    if edit.new_text.get("description") == "":
+        also.append("clear the description")
+    if also:
+        lines.append(f"Also: {', '.join(also)}")
     count = len(event.get("attendees", []))
     lines.append(
         f"Emails: {_UPDATE_EMAILS[edit.effective_updates]} "
         f"({count} attendee(s) on it now)"
     )
+    lines.extend(description_lines("New description", edit.new_text.get("description")))
     lines.extend(f"Warning: {w}" for w in edit.warnings)
     return dialog_lines(lines)
 
@@ -172,6 +180,7 @@ def _describe_changes(
     for cosmetic in (
         "description", "title", "location", "attachments",
         "properties", "color", "visibility", "transparency",
+        "guests_can_modify",
     ):
         if cosmetic in changes:
             described.setdefault("also_cosmetic", []).append(cosmetic)

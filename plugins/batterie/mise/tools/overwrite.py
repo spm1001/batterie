@@ -30,7 +30,7 @@ from tools.doc_tabs import get_doc_tabs_meta
 from tools.doc_footnotes import apply_footnote_cues, footnotes_for_import
 from tools.form_edit import form_overwrite
 from tools.plain_file import plain_overwrite
-from tools.restore_point import capture_restore_point, merge_restore_cues
+from tools.restore_point import capture_restore_point, check_doc_moved, clear_doc_seen, merge_restore_cues
 from tools.sheet_edit import sheet_overwrite
 from validation import validate_drive_id
 
@@ -49,6 +49,7 @@ def do_overwrite(
     file_path: str | None = None,
     restore_comment: bool = True,
     range_: str | None = None,
+    supersede: bool = False,
 ) -> DoResult | dict[str, Any]:
     """
     Replace full content of a Google Doc or plain file.
@@ -158,7 +159,7 @@ def do_overwrite(
             return {"error": True, "kind": "invalid_input",
                     "message": "source= replays a fetched deposit as a Doc or Sheet body; "
                                "a form takes its YAML/JSON spec as content= or file_path=."}
-        return form_overwrite(file_id, content, metadata)
+        return form_overwrite(file_id, content, metadata, supersede=supersede)
     if metadata and metadata.get("mimeType") != GOOGLE_DOC_MIME:
         return plain_overwrite(file_id, content, source, base_path, metadata)
 
@@ -250,6 +251,12 @@ def do_overwrite(
     # Markdown footnotes: strip definitions pre-import, real footnotes after (mise-rubucu)
     content, footnote_state = footnotes_for_import("doc", content)
 
+    # Concurrent-edit guard (mise-ducuki): refuse before posting a restore
+    # comment or replacing the doc if it moved since our last fetch.
+    if not supersede:
+        if moved_err := check_doc_moved(file_id):
+            return moved_err
+
     # Pre-edit restore point (Google Doc path only — we're past all other
     # routing). Overwrite replaces the doc wholesale, so it also gets the
     # UI-visible marker comment unless opted out. Captured BEFORE the write.
@@ -259,6 +266,7 @@ def do_overwrite(
         result = _overwrite_doc(file_id, content, title=title)  # type: ignore[arg-type]
     except MiseError as e:
         return {"error": True, "kind": e.kind.value, "message": e.message}
+    clear_doc_seen(file_id)
 
     if guard_warning:
         result.cues.setdefault("warnings", []).append(guard_warning)

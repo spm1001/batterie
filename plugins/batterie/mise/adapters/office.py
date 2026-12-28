@@ -18,7 +18,13 @@ from typing import Literal, TYPE_CHECKING, cast
 from adapters.conversion import convert_via_drive, drive_temp_file
 from adapters.drive import download_file, download_file_to_temp, get_file_size, STREAMING_THRESHOLD_BYTES
 from adapters.sheets import fetch_spreadsheet
-from extractors.docx_markup import count_docx_markup, format_markup_warnings
+from extractors.docx_markup import (
+    count_docx_markup,
+    extract_docx_comments,
+    format_docx_comments_markdown,
+    format_markup_warnings,
+    scrub_docx_hidden_text,
+)
 from extractors.markdown_images import extract_markdown_images
 from extractors.sheets import extract_sheets_content
 
@@ -66,6 +72,7 @@ class OfficeConversionResult:
     raw_bytes: bytes | None = None  # Original file bytes for raw deposit (XLSX, small files)
     raw_temp_path: Path | None = None  # Original file on disk for raw deposit (XLSX, large streamed files)
     figures: list[tuple[str, bytes]] = field(default_factory=list)  # DOCX: (filename, bytes) sidecar images for the deposit
+    injection_stripped: dict[str, int] = field(default_factory=dict)  # DOCX hidden-text scrub counts (mise-tezudu)
 
 
 def convert_office_content(
@@ -137,8 +144,16 @@ def convert_office_content(
     # to go to source. Needs the raw bytes, so the source_file_id path
     # (server-side copy, nothing downloaded) is not inspected — accepted MVP
     # gap, see mise-kecigu.
+    injection_stripped: dict[str, int] = {}
     if office_type == "docx" and (file_bytes is not None or file_path is not None):
-        warnings.extend(_inspect_docx_markup(file_bytes, file_path))
+        markup_warnings, word_comments_md, doc_xml = _inspect_docx_markup(file_bytes, file_path)
+        warnings.extend(markup_warnings)
+        if doc_xml:
+            content, injection_stripped, scrub_warn = scrub_docx_hidden_text(content, doc_xml)
+            if scrub_warn:
+                warnings.append(scrub_warn)
+        if word_comments_md:
+            content += word_comments_md
 
     return OfficeConversionResult(
         content=content,
@@ -147,6 +162,7 @@ def convert_office_content(
         extension=extension,
         warnings=warnings,
         figures=figures,
+        injection_stripped=injection_stripped,
     )
 
 
@@ -331,12 +347,11 @@ def _salvage_docx_figures(
 def _inspect_docx_markup(
     file_bytes: bytes | None,
     file_path: Path | None,
-) -> list[str]:
+) -> tuple[list[str], str, bytes]:
     """
-    Best-effort markup inspection of the original .docx archive.
+    Best-effort markup & Word-comment inspection of the original .docx archive.
 
-    Never raises — a corrupt zip or unexpected layout must not fail the
-    fetch; the warning layer is advisory.
+    Never raises — a corrupt zip or unexpected layout must not fail the fetch.
     """
     try:
         source: io.BytesIO | Path
@@ -344,17 +359,22 @@ def _inspect_docx_markup(
         with zipfile.ZipFile(source) as archive:
             names = set(archive.namelist())
             if "word/document.xml" not in names:
-                return []
+                return [], "", b""
             document_xml = archive.read("word/document.xml")
             comments_xml = (
                 archive.read("word/comments.xml")
                 if "word/comments.xml" in names
                 else None
             )
-        return format_markup_warnings(count_docx_markup(document_xml, comments_xml))
+        word_comments = extract_docx_comments(comments_xml)
+        return (
+            format_markup_warnings(count_docx_markup(document_xml, comments_xml)),
+            format_docx_comments_markdown(word_comments),
+            document_xml,
+        )
     except Exception:
         logger.debug("docx markup inspection failed; skipping warnings", exc_info=True)
-        return []
+        return [], "", b""
 
 
 def _convert_xlsx_via_sheets_api(

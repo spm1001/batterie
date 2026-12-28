@@ -29,6 +29,8 @@ from adapters.calendar import (
 )
 from cues_util import current_user_email, with_identity
 from models import ErrorKind, MiseError
+from tools.pending_invites import landing_on, unanswered_invites
+from tools.working_hours import Hours, outside_hours, read_working_hours
 from validation import parse_time_window
 
 logger = logging.getLogger(__name__)
@@ -37,6 +39,8 @@ logger = logging.getLogger(__name__)
 _DAY_START = time(9, 0)
 _DAY_END = time(17, 30)
 _MAX_SLOTS = 20
+# Google refuses a long window (400 timeRangeTooLong; five months did, 27 Dec 2026).
+_QUERY_DAYS = timedelta(days=60)
 
 _FREEBUSY_REAUTH_ADVICE = (
     " free/busy needs calendar.readonly (or calendar.freebusy, which tokens "
@@ -48,6 +52,23 @@ _FREEBUSY_REAUTH_ADVICE = (
 
 def _error(kind: str, message: str) -> dict[str, Any]:
     return {"error": True, "kind": kind, "message": message}
+
+
+def _query(emails: list[str], start: datetime, end: datetime) -> dict[str, Any]:
+    """freebusy_query over a window of any length, asked 60 days at a time."""
+    if end - start <= _QUERY_DAYS:
+        return freebusy_query(emails, start, end)
+    joined: dict[str, Any] = {}
+    while start < end:
+        stop = min(start + _QUERY_DAYS, end)
+        for email, entry in freebusy_query(emails, start, stop).items():
+            whole = joined.setdefault(email, {"busy": []})
+            # A meeting across the join comes back in both halves.
+            whole["busy"] += [b for b in entry.get("busy", []) if b not in whole["busy"]]
+            if entry.get("errors"):
+                whole["errors"] = entry["errors"]
+        start = stop
+    return joined
 
 
 def do_freebusy(
@@ -92,7 +113,7 @@ def do_freebusy(
         emails = [me, *emails]
 
     try:
-        calendars = freebusy_query(emails, window_min, window_max)
+        calendars = _query(emails, window_min, window_max)
     except MiseError as e:
         # No usable token at all: the message already carries the client's own
         # remedy (setup_oauth, or the embedding app's in guest mode) — the scope
@@ -166,6 +187,19 @@ def do_freebusy(
             "no workingLocation events in the window"
         )
 
+    hours: dict[str, Hours] = {}
+    for email in people:
+        people[email]["working_hours"], known = read_working_hours(email, tz)
+        if known:
+            hours[email] = known
+
+    pending: list[dict[str, Any]] = []
+    spans: list[tuple[datetime, datetime, str]] = []
+    if me:
+        pending, spans, said = unanswered_invites(window_min, window_max, tz)
+        if said:
+            warnings.append(said)
+
     # Render EVERY timestamp in one zone — the user's. Google returns busy
     # bounds in UTC while the office-hours day boundaries are minted in the
     # user's zone, and the first live run leaked both into one payload: a
@@ -198,6 +232,8 @@ def do_freebusy(
     }
     if not_visible:
         result["not_visible"] = not_visible
+    if pending:
+        result["your_unanswered_invites"] = pending
 
     if duration is not None:
         all_busy = [b for blocks in busy_by_person.values() for b in blocks]
@@ -208,14 +244,19 @@ def do_freebusy(
             {
                 "start": s.astimezone(tz).isoformat(),
                 "end": e.astimezone(tz).isoformat(),
+                **({"outside_working_hours": out} if (out := outside_hours(s, e, duration, hours)) else {}),
+                **({"your_unanswered_invites": on} if (on := landing_on(s, e, spans)) else {}),
             }
             for s, e in slots
         ]
         result["slot_note"] = (
             f"Slots are >= {duration} min, weekdays {_DAY_START:%H:%M}–"
             f"{_DAY_END:%H:%M} {tz.key}, across: "
-            f"{', '.join(busy_by_person)}."
+            f"{', '.join(busy_by_person)}. Working hours don't narrow these: a slot "
+            "with outside_working_hours names who isn't working then."
         )
+        if len(slots) >= _MAX_SLOTS:
+            result["slot_note"] += f" Only the first {_MAX_SLOTS} are listed: start time_min later for more."
 
     result["cues"] = with_identity({"warnings": warnings})
     logger.info(

@@ -70,6 +70,61 @@ def strip_warnings(discarded: str) -> list[str]:
     ]
 
 
+# Words under a sign-off that a signature doesn't hold (mise-en-space-musopu).
+_PS = re.compile(r'^\W*(?:p\.?\s?(?:p\.?\s?)?s\b|n\.?b\b)', re.IGNORECASE)
+_LABELLED_LINK = re.compile(r'^[^:/]{1,40}:\s*<?https?://(?:www\.)?([^/\s>]+)/[^\s>]+>?$')
+_CONTACT_DETAIL = re.compile(r'\S@\S|\+?\d[\d\s().-]{7,}\d')
+
+
+def holds_payload(block: str) -> bool:
+    """A PS, or labelled links into one site: 'Crane: https://quotes.example/crane'.
+
+    Narrow on purpose: it stops the contact-block cut, which already says what it
+    removed. On 662 messages from people (27 Dec 2026) the broader test below
+    would have refused 127 of its 265 cuts, nearly all real signatures.
+    """
+    lines = [line.strip() for line in block.split('\n') if line.strip()]
+    if any(_PS.match(line) for line in lines[1:]):
+        return True
+    hosts = [m.group(1).lower() for m in map(_LABELLED_LINK.match, lines) if m]
+    details = any(_CONTACT_DETAIL.search(_URL.sub('', line)) for line in lines)
+    return not details and any(hosts.count(h) >= 2 for h in hosts)
+
+
+_URL = re.compile(r'https?://\S+')
+
+
+def _typed(line: str) -> bool:
+    """A line someone wrote rather than a signature's: a list item, an introduction, a sentence."""
+    ends = line[-1]
+    return bool(_LIST_ITEM.match(line)) or ends == ':' or (
+        ends in '.!?' and len(line.split()) > 1 and not _URL.search(line))
+
+
+def _name_like(line: str) -> bool:
+    words = line.split()
+    return not re.search(r'\d|://|@', line) and (
+        len(words) == 1 or (len(words) <= 4 and all(not w[0].islower() for w in words)))
+
+
+def guard_sign_off(before: str, after: str, removed: str | None) -> tuple[str, list[str] | None]:
+    """Check talon's cut, which runs from 'Thanks' or '--' to the end of the message.
+
+    It keeps the text when words were typed under the sign-off, and returns None for
+    the warnings so the contact-block rule doesn't then cut those words itself. It
+    stays quiet for a sign-off and a name, and says what went for anything longer. The same 662
+    messages held 57 such cuts: 3 are refused here, about 20 more are now said.
+    """
+    lines = [line.strip() for line in (removed or '').split('\n') if line.strip()]
+    if not lines:
+        return after, []
+    if holds_payload(removed or '') or any(_typed(line) for line in lines[1:]):
+        return before.strip(), None
+    if len(lines) == 1 or (len(lines) == 2 and _name_like(lines[1])):
+        return after, []
+    return after, strip_warnings('\n'.join(lines[1:] if not lines[0].strip('-') else lines))
+
+
 # Catastrophic-strip REVERT thresholds (mise-rejula, 2026-07). Warning alone
 # wasn't enough: a single-message briefing was cut to 6% at an early section
 # header and the eaten body was unrecoverable through mise. When signature/

@@ -14,6 +14,7 @@ element occurrences doesn't need a tree. Regex can't be entity-bombed.
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass, field
 
@@ -104,3 +105,129 @@ def format_markup_warnings(counts: DocxMarkupCounts) -> list[str]:
     # a reconciled warning, replacing the old source-side <w:drawing> count
     # that was measured 0-for-3 inverted on a real doc (2026-08-13).
     return warnings
+
+
+_COMMENT_BLOCK_RE = re.compile(rb"<w:comment\b([^>]*)>(.*?)</w:comment>", re.DOTALL)
+_ATTR_AUTHOR_RE = re.compile(rb'w:author="([^"]*)"')
+_ATTR_DATE_RE = re.compile(rb'w:date="([^"]*)"')
+_TEXT_RUN_RE = re.compile(rb"<w:t(?:\s[^>]*)?>(.*?)</w:t>", re.DOTALL)
+
+
+def extract_docx_comments(comments_xml: bytes | None) -> list[dict[str, str]]:
+    """Extract Word XML comments from word/comments.xml without an XML parser.
+
+    Keeps the zero-entity-bomb guarantee of this module while surfacing Word
+    comments that Drive's comments.list API cannot see (mise-bozuse).
+    """
+    if not comments_xml:
+        return []
+    out: list[dict[str, str]] = []
+    for m in _COMMENT_BLOCK_RE.finditer(comments_xml):
+        attrs, inner = m.group(1), m.group(2)
+        author_m = _ATTR_AUTHOR_RE.search(attrs)
+        date_m = _ATTR_DATE_RE.search(attrs)
+        author = html.unescape(author_m.group(1).decode("utf-8", errors="replace")) if author_m else ""
+        date = date_m.group(1).decode("utf-8", errors="replace") if date_m else ""
+        runs = [html.unescape(t.group(1).decode("utf-8", errors="replace")) for t in _TEXT_RUN_RE.finditer(inner)]
+        text = "".join(runs).strip()
+        if text:
+            out.append({"author": author, "date": date, "text": text})
+    return out
+
+
+def format_docx_comments_markdown(comments: list[dict[str, str]]) -> str:
+    """Render extracted Word XML comments as a markdown appendix."""
+    if not comments:
+        return ""
+    lines = ["\n\n---\n\n## Word comments (from .docx)\n"]
+    for i, cm in enumerate(comments, start=1):
+        who = cm.get("author") or "Unknown author"
+        when = f" ({cm['date']})" if cm.get("date") else ""
+        lines.append(f"- **[{i}] {who}{when}:** {cm['text']}")
+    return "\n".join(lines) + "\n"
+
+
+# Hidden-text detection in word/document.xml (Promise 11 / mise-tezudu).
+# Regex-on-bytes keeps the zero-entity-bomb guarantee of this module.
+_RUN_BLOCK_RE = re.compile(rb"<w:r\b[^>]*>(.*?)</w:r>", re.DOTALL)
+_RPR_BLOCK_RE = re.compile(rb"<w:rPr\b[^>]*>(.*?)</w:rPr>", re.DOTALL)
+_VANISH_RE = re.compile(rb'<w:vanish(?:\s[^>]*)?(?:/>|>\s*</w:vanish>)')
+_VANISH_FALSE_RE = re.compile(rb'<w:vanish\b[^>]*w:val="(?:false|0)"', re.I)
+_COLOR_VAL_RE = re.compile(rb'<w:color\b[^>]*w:val="([0-9A-Fa-f]{6})"')
+_SHD_FILL_RE = re.compile(rb'<w:shd\b[^>]*w:fill="([0-9A-Fa-f]{6})"')
+_SZ_VAL_RE = re.compile(rb'<w:sz\b[^>]*w:val="(\d+)"')
+
+
+def _hex_near_white(hex_val: str) -> bool:
+    r, g, b = int(hex_val[0:2], 16), int(hex_val[2:4], 16), int(hex_val[4:6], 16)
+    return r >= 245 and g >= 245 and b >= 245
+
+
+def find_docx_hidden_runs(document_xml: bytes) -> list[tuple[str, str]]:
+    """Find mechanically invisible text runs in word/document.xml.
+
+    Detects <w:vanish/>, near-white font color (without dark shading), and
+    tiny font size (<= 1pt, i.e. w:sz <= 2 half-points).
+    """
+    found: list[tuple[str, str]] = []
+    for rm in _RUN_BLOCK_RE.finditer(document_xml):
+        inner = rm.group(1)
+        rpr_m = _RPR_BLOCK_RE.search(inner)
+        if not rpr_m:
+            continue
+        rpr = rpr_m.group(1)
+        reason: str | None = None
+        if _VANISH_RE.search(rpr) and not _VANISH_FALSE_RE.search(rpr):
+            reason = "vanish"
+        else:
+            sz_m = _SZ_VAL_RE.search(rpr)
+            if sz_m and int(sz_m.group(1)) <= 2:
+                reason = "tiny_font"
+            else:
+                col_m = _COLOR_VAL_RE.search(rpr)
+                if col_m and _hex_near_white(col_m.group(1).decode("ascii")):
+                    shd_m = _SHD_FILL_RE.search(rpr)
+                    if not shd_m or _hex_near_white(shd_m.group(1).decode("ascii")):
+                        reason = "white_on_white"
+        if not reason:
+            continue
+        text = "".join(
+            html.unescape(t.group(1).decode("utf-8", errors="replace"))
+            for t in _TEXT_RUN_RE.finditer(inner)
+        ).strip()
+        if text:
+            found.append((reason, text))
+    return found
+
+
+def scrub_docx_hidden_text(
+    markdown: str, document_xml: bytes,
+) -> tuple[str, dict[str, int], str | None]:
+    """Strip mechanically invisible Word XML runs from exported markdown.
+
+    Returns (cleaned_markdown, stripped_counts, warning_or_none).
+    """
+    runs = find_docx_hidden_runs(document_xml)
+    if not runs:
+        return markdown, {}, None
+
+    counts: dict[str, int] = {}
+    chars_stripped = 0
+    cleaned = markdown
+    for reason, text in runs:
+        counts[reason] = counts.get(reason, 0) + 1
+        chars_stripped += len(text)
+        tokens = text.split()
+        if tokens:
+            pat = re.compile(r"\s+".join(re.escape(t) for t in tokens))
+            cleaned = pat.sub("", cleaned)
+
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    stripped = {**counts, "total_runs": len(runs), "chars_stripped": chars_stripped}
+    parts = [f"{v} {k.replace('_', ' ')}" for k, v in counts.items()]
+    warning = (
+        f"Stripped {len(runs)} hidden text run(s) from .docx ({', '.join(parts)}; "
+        f"{chars_stripped} chars removed) — mechanically invisible text is omitted "
+        "from content.md as a prompt-injection control."
+    )
+    return cleaned, stripped, warning

@@ -42,6 +42,7 @@ from tools import (
     do_setup_oauth,
     do_suggest,
     do_share,
+    do_unshare,
     do_star,
     do_trash,
     do_respond,
@@ -61,6 +62,7 @@ REQUIRED_PARAMS: dict[str, set[str]] = {
     "move": {"file_id"},  # folder_id OR destination_folder_id (alias) — handler validates
     "rename": {"file_id", "title"},
     "share": {"file_id", "to"},
+    "unshare": {"file_id", "to"},
     "overwrite": {"file_id"},  # content OR source — handler validates
     "prepend": {"file_id"},  # content, or on a Sheet count= — handler validates
     "append": {"file_id"},  # content, or on a Sheet count= — handler validates
@@ -100,14 +102,14 @@ DO_PARAM_DEFAULTS: dict[str, Any] = {
     "page_setup": None, "file_id": None, "destination_folder_id": None,
     "source": None, "base_path": None, "file_path": None, "find": None,
     "to": None, "subject": None, "cc": None, "include": None,
-    "reply_all": False, "role": None, "confirm": False, "label": None,
+    "reply_all": False, "role": None, "expires": None, "confirm": False, "label": None,
     "remove": False, "comment_id": None, "action": None, "force": False,
     "restore_comment": True, "supersede": False, "range": None, "tab": None,
     "anchor": None, "suggest": False, "quote": None,
     "attendees": None, "time_min": None, "time_max": None, "location": None,
     "meet": None, "recurrence": None, "send_updates": None, "duration": None,
     "properties": None, "color": None, "visibility": None, "transparency": None,
-    "optional_attendees": None, "count": None,
+    "optional_attendees": None, "count": None, "guests_can_modify": None,
 }
 
 # Which params each op actually CONSUMES — read straight off the DISPATCH
@@ -129,13 +131,14 @@ DO_PARAM_DEFAULTS: dict[str, Any] = {
 # param the op really does take (mutation-controlled, 2026-08-24).
 OP_PARAMS: dict[str, frozenset[str]] = {
     "create": frozenset({"content", "title", "doc_type", "folder_id", "source",
-                         "base_path", "file_path", "page_setup"}),
+                         "base_path", "file_path", "page_setup", "properties"}),
     "copy": frozenset({"file_id", "folder_id", "title"}),
     "move": frozenset({"file_id", "folder_id", "destination_folder_id"}),
     "rename": frozenset({"file_id", "title"}),
-    "share": frozenset({"file_id", "to", "role", "confirm"}),
+    "share": frozenset({"file_id", "to", "role", "expires", "confirm"}),
+    "unshare": frozenset({"file_id", "to", "confirm"}),
     "overwrite": frozenset({"file_id", "content", "source", "base_path",
-                            "file_path", "restore_comment", "range"}),
+                            "file_path", "restore_comment", "range", "supersede"}),
     "prepend": frozenset({"file_id", "content", "suggest", "range", "count"}),
     "append": frozenset({"file_id", "content", "tab", "suggest", "range", "count"}),
     "replace_text": frozenset({"file_id", "find", "content", "suggest", "remove",
@@ -156,12 +159,12 @@ OP_PARAMS: dict[str, frozenset[str]] = {
                                "attendees", "location", "meet", "recurrence",
                                "include", "send_updates", "properties", "color",
                                "visibility", "transparency", "confirm",
-                               "optional_attendees"}),
+                               "optional_attendees", "guests_can_modify"}),
     "update_event": frozenset({"file_id", "title", "content", "location",
                                "time_min", "time_max", "attendees", "recurrence",
                                "include", "meet", "send_updates", "properties",
                                "color", "visibility", "transparency", "confirm",
-                               "optional_attendees"}),
+                               "optional_attendees", "guests_can_modify", "supersede"}),
     "delete_event": frozenset({"file_id", "confirm"}),
     "freebusy": frozenset({"attendees", "time_min", "time_max", "duration"}),
     "suggest": frozenset({"file_id", "action", "find"}),
@@ -196,6 +199,11 @@ HANDLER_TOLERANCES: dict[tuple[str, str], str] = {
         "Docs-only. On a Sheet, Form or plain file no restore comment is ever "
         "posted, so restore_comment=False — asking for no notification — is "
         "already met. Measured: 5/8 wanted silence, 3/8 a note, 0/8 a refusal.",
+    ("overwrite", "supersede"):
+        "Docs-only. Guards against clobbering concurrent human edits to a Doc "
+        "since the last fetch; on a Sheet, Form or plain file it is a harmless no-op.",
+    ("update_event", "supersede"):
+        "Answers the refusal to replace a rewritten description; with none to replace it is already met.",
     ("create_event", "confirm"):
         "Gates attendee invites. With no attendees there is nothing to gate, "
         "so confirm=True books directly. Measured: 6/8 silence, 0/8 refusal.",
@@ -242,6 +250,7 @@ DISPATCH: dict[str, Any] = {
         content=p["content"], title=p["title"], doc_type=p["doc_type"],
         folder_id=p["folder_id"], source=p["source"], base_path=p["base_path"],
         file_path=p.get("file_path"), page_setup=p.get("page_setup"),
+        properties=p.get("properties"),
     ), p["folder_id"]),
     "copy": lambda p: do_copy(
         file_id=p["file_id"], folder_id=p["folder_id"], title=p["title"],
@@ -255,8 +264,12 @@ DISPATCH: dict[str, Any] = {
     ),
     "share": lambda p: do_share(
         file_id=p["file_id"], to=p["to"], role=p.get("role"),
-        confirm=p.get("confirm", False), answer=gate_outcome(p.get("_elicit")),
-        question=gate_asked(p.get("_elicit")),
+        confirm=p.get("confirm", False), expires=p.get("expires"),
+        answer=gate_outcome(p.get("_elicit")), question=gate_asked(p.get("_elicit")),
+    ),
+    "unshare": lambda p: do_unshare(
+        file_id=p["file_id"], to=p["to"], confirm=p.get("confirm", False),
+        answer=gate_outcome(p.get("_elicit")), question=gate_asked(p.get("_elicit")),
     ),
     "overwrite": lambda p: do_overwrite(
         file_id=p["file_id"], content=p["content"],
@@ -265,6 +278,7 @@ DISPATCH: dict[str, Any] = {
         file_path=p.get("file_path"),
         restore_comment=p.get("restore_comment", True),
         range_=p.get("range"),
+        supersede=p.get("supersede", False),
     ),
     "prepend": lambda p: do_prepend(file_id=p["file_id"], content=p["content"],
                                     metadata=p.get("_metadata"), suggest=p.get("suggest", False),
@@ -324,7 +338,7 @@ DISPATCH: dict[str, Any] = {
         send_updates=p.get("send_updates"), properties=p.get("properties"),
         color=p.get("color"), visibility=p.get("visibility"),
         transparency=p.get("transparency"), confirm=p.get("confirm", False),
-        optional_attendees=p.get("optional_attendees"),
+        optional_attendees=p.get("optional_attendees"), guests_can_modify=p.get("guests_can_modify"),
         answer=gate_outcome(p.get("_elicit")), question=gate_asked(p.get("_elicit")),
     ),
     "update_event": lambda p: do_update_event(
@@ -335,8 +349,8 @@ DISPATCH: dict[str, Any] = {
         meet=p.get("meet"), send_updates=p.get("send_updates"),
         properties=p.get("properties"), color=p.get("color"),
         visibility=p.get("visibility"), transparency=p.get("transparency"),
-        optional_attendees=p.get("optional_attendees"),
-        confirm=p.get("confirm", False), answer=gate_outcome(p.get("_elicit")),
+        optional_attendees=p.get("optional_attendees"), guests_can_modify=p.get("guests_can_modify"),
+        supersede=p.get("supersede", False), confirm=p.get("confirm", False), answer=gate_outcome(p.get("_elicit")),
         question=gate_asked(p.get("_elicit")),
     ),
     "delete_event": lambda p: do_delete_event(
@@ -400,23 +414,11 @@ def _wrong_op_message(operation: str, offenders: list[str]) -> str:
     return " ".join(parts)
 
 
-def run_operation(operation: str, params: dict[str, Any]) -> dict[str, Any]:
-    """
-    Validate and execute one do() operation.
-
-    Returns the operation's result dict on success, or an error dict
-    ({"error": True, "kind": ..., "message": ...}) on any failure.
-    Never raises — handler exceptions are caught and wrapped.
-
-    Note the kind-casing wart, preserved for compatibility: unknown-op
-    returns "invalid_input" (lowercase), missing-params returns
-    "INVALID_INPUT" (uppercase). Tests pin both.
-    """
-    handler = DISPATCH.get(operation)
-    if not handler:
+def pre_dispatch_refusal(operation: str, params: dict[str, Any]) -> dict[str, Any] | None:
+    """Checks run before any handler or confirm dialog (mise-en-space-kelira)."""
+    if operation not in DISPATCH:
         return {"error": True, "kind": "invalid_input",
                 "message": f"Unknown operation: {operation}. Supported: {sorted(OPERATIONS)}"}
-
     if operation in AMBIENT_UNAVAILABLE_OPS and ambient_mode():
         return {"error": True, "kind": "invalid_input",
                 "message": f"'{operation}' is unavailable in ambient (service-account) "
@@ -425,25 +427,28 @@ def run_operation(operation: str, params: dict[str, Any]) -> dict[str, Any]:
                            "an OAuth flow. Drive-family ops (create, copy, move, "
                            "rename, share, overwrite, prepend, append, replace_text, "
                            "comment, comment_reply, trash) remain available."}
-
-    # A param this op doesn't consume would be accepted and silently dropped
-    # (OP_PARAMS above). Refuse and name the op that takes it.
-    #
-    # This runs BEFORE the required-params check on purpose. The two errors
-    # compete, and the missing-param one is the misleading half: a caller
-    # mirroring overwrite's grammar with do(append, file_id=…, file_path='x.md')
-    # was told only "append requires: content" — true, unhelpful, and silent on
-    # the param that was the actual mistake (mise-fumuda's motivating case).
+    # Wrong-op runs BEFORE required-params: do(append, file_id=…, file_path='x.md')
+    # should name the wrong param, not only say "append requires: content" (mise-fumuda).
     offenders = wrong_op_params(operation, params)
     if offenders:
         return {"error": True, "kind": "invalid_input",
                 "message": _wrong_op_message(operation, offenders)}
-
-    required = REQUIRED_PARAMS.get(operation, set())
-    missing = {p for p in required if params.get(p) is None}
+    missing = {p for p in REQUIRED_PARAMS.get(operation, set()) if params.get(p) is None}
     if missing:
         return {"error": True, "kind": "INVALID_INPUT",
                 "message": f"'{operation}' requires: {', '.join(sorted(missing))}"}
+    return None
+
+
+def run_operation(operation: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Validate and execute one do() operation; never raises.
+
+    Kind-casing wart preserved for compatibility: unknown-op returns
+    "invalid_input" (lowercase), missing-params returns "INVALID_INPUT" (uppercase).
+    """
+    if refusal := pre_dispatch_refusal(operation, params):
+        return refusal
+    handler = DISPATCH[operation]
 
     # A Gmail draft id is not a Drive file: replace_text edits it surgically
     # (mise-en-space-gujuku); the other content ops would 404 at Drive.

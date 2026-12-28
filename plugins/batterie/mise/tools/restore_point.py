@@ -24,6 +24,48 @@ from models import DoResult
 
 _AGENT_PREFIX = "[agent] "
 
+# Process-local map of file_id → modifiedTime last fetched or written by mise,
+# used by overwrite's concurrent-edit guard (mise-ducuki).
+_LAST_SEEN_DOC: dict[str, str] = {}
+
+
+def remember_doc_seen(file_id: str | None, modified_time: str | None) -> None:
+    """Record a Google Doc's modifiedTime at fetch or after mise's own write."""
+    if file_id and modified_time:
+        _LAST_SEEN_DOC[file_id] = modified_time
+
+
+def clear_doc_seen(file_id: str | None) -> None:
+    if file_id:
+        _LAST_SEEN_DOC.pop(file_id, None)
+
+
+def check_doc_moved(file_id: str) -> dict[str, Any] | None:
+    """Return an error dict if `file_id` changed since mise last fetched it (mise-ducuki).
+
+    No-op when the Doc was never fetched in this process, or if head revision
+    cannot be read (best-effort).
+    """
+    seen = _LAST_SEEN_DOC.get(file_id)
+    if not seen:
+        return None
+    try:
+        current = (get_head_revision(file_id) or {}).get("modifiedTime")
+    except Exception:
+        return None
+    if current and current != seen:
+        return {
+            "error": True,
+            "kind": "invalid_input",
+            "message": (
+                f"Doc '{file_id}' was not overwritten: it changed since your last fetch "
+                f"(fetched {seen}, now {current} — someone else edited it in Google Docs, "
+                "and overwrite replaces the whole document). Re-fetch the Doc to merge "
+                "their edits, or re-run overwrite with supersede=True to replace them."
+            ),
+        }
+    return None
+
 
 def _humanise_time(rfc3339: str) -> str:
     """RFC 3339 UTC → the local-time string the Version history UI shows."""
@@ -98,4 +140,8 @@ def merge_restore_cues(
             result.cues[key] = value
         if warnings:
             result.cues.setdefault("warnings", []).extend(warnings)
+        # Clear our own fetch marker after a mutating Doc edit so a follow-up
+        # overwrite doesn't mistake mise's own edit for a concurrent human one.
+        if result.cues.get("occurrences_changed") != 0:
+            clear_doc_seen(result.file_id)
     return result

@@ -21,6 +21,7 @@ from .draft import do_draft
 from .reply_draft import do_reply_draft
 from .rename import do_rename
 from .share import do_share
+from .unshare import do_unshare
 from .gmail_ops import do_archive, do_star, do_label
 from .comment import do_comment
 from .comment_reply import do_comment_reply
@@ -36,14 +37,14 @@ from .freebusy import do_freebusy
 
 # Single source of truth for valid do() operation names.
 OPERATIONS = frozenset({
-    "create", "copy", "move", "rename", "share", "overwrite", "prepend", "append",
+    "create", "copy", "move", "rename", "share", "unshare", "overwrite", "prepend", "append",
     "replace_text", "draft", "reply_draft", "archive", "star", "label", "comment",
     "comment_reply", "setup_oauth", "trash", "respond", "format",
     "create_event", "update_event", "delete_event", "freebusy", "suggest",
 })
 
 __all__ = [
-    "do_search", "do_fetch", "do_create", "do_copy", "do_move", "do_rename", "do_share", "do_overwrite",
+    "do_search", "do_fetch", "do_create", "do_copy", "do_move", "do_rename", "do_share", "do_unshare", "do_overwrite",
     "do_prepend", "do_append", "do_replace_text", "do_draft", "do_reply_draft",
     "do_archive", "do_star", "do_label", "do_comment", "do_comment_reply", "do_setup_oauth",
     "do_trash", "do_respond", "do_format",

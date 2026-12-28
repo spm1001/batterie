@@ -88,11 +88,12 @@ def _format_slide(slide: SlideData) -> str:
     """Format a single slide as markdown."""
     parts: list[str] = []
 
-    # Slide header (1-indexed for humans) with title if available
-    if slide.title:
-        parts.append(f"\n## Slide {slide.index + 1}: {slide.title}\n")
-    else:
-        parts.append(f"\n## Slide {slide.index + 1}\n")
+    # Slide header (1-indexed for humans) with title & skipped marker if applicable
+    skip_tag = " [SKIPPED]" if slide.is_skipped else ""
+    header = f"## Slide {slide.index + 1}: {slide.title}{skip_tag}" if slide.title else f"## Slide {slide.index + 1}{skip_tag}"
+    parts.append(f"\n{header}\n")
+    if slide.is_skipped:
+        parts.append("*Note: Skipped (hidden in presentation mode)*\n\n")
 
     # Warnings (if any)
     if slide.warnings:
@@ -434,8 +435,9 @@ def _parse_slide(
     for element in slide.get("pageElements", []):
         process_element(element)
 
-    # Extract speaker notes
-    notes_page = slide.get("slideProperties", {}).get("notesPage", {})
+    slide_props = slide.get("slideProperties", {})
+    is_skipped = bool(slide_props.get("isSkipped", False))
+    notes_page = slide_props.get("notesPage", {})
     for element in notes_page.get("pageElements", []):
         if "shape" in element:
             shape = element["shape"]
@@ -462,6 +464,7 @@ def _parse_slide(
         needs_thumbnail=needs_thumb,
         thumbnail_reason=thumb_reason,
         skip_thumbnail_reason=skip_reason,
+        is_skipped=is_skipped,
     )
 
 
@@ -490,52 +493,42 @@ def _parse_table(table: dict[str, Any]) -> SlideTable:
         cell_iter = iter(row.get("tableCells", []))
 
         while col_index < num_columns:
-            # Check if this column is occupied by a rowSpan from a previous row
-            if col_index in row_span_remaining and row_span_remaining[col_index] > 0:
-                row_cells.append("")  # Placeholder for spanned cell
+            # Check if this column is occupied by a rowSpan from a previous row;
+            # decrement on consumption (decrementing at end-of-row ate rowSpan=2
+            # before row 2 even started).
+            if row_span_remaining.get(col_index, 0) > 0:
+                row_cells.append("")
+                row_span_remaining[col_index] -= 1
+                if row_span_remaining[col_index] <= 0:
+                    del row_span_remaining[col_index]
                 col_index += 1
                 continue
 
             # Get next cell from this row
             cell = next(cell_iter, None)
             if cell is None:
-                # No more cells in this row, pad with empty
                 row_cells.append("")
                 col_index += 1
                 continue
 
-            # Extract cell text
             cell_text = ""
             if "text" in cell:
-                text_elements = cell["text"].get("textElements", [])
-                cell_text = _extract_text_from_elements(text_elements)
-            cell_text = cell_text.strip()
+                cell_text = _extract_text_from_elements(cell["text"].get("textElements", [])).strip()
 
             col_span = cell.get("columnSpan", 1)
             row_span = cell.get("rowSpan", 1)
-
-            # Add the cell content
             row_cells.append(cell_text)
 
-            # Track rowSpan for subsequent rows (all columns this cell spans)
             if row_span > 1:
                 for span_col in range(col_index, col_index + col_span):
                     row_span_remaining[span_col] = row_span - 1
 
             col_index += 1
-
-            # Handle colSpan by adding empty cells
             for _ in range(col_span - 1):
                 row_cells.append("")
                 col_index += 1
 
         rows.append(row_cells)
-
-        # Decrement rowSpan counters for next row
-        for col in list(row_span_remaining.keys()):
-            row_span_remaining[col] -= 1
-            if row_span_remaining[col] <= 0:
-                del row_span_remaining[col]
 
     return SlideTable(rows=rows)
 

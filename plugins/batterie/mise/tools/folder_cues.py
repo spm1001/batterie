@@ -57,3 +57,27 @@ def warn_root_landing(result: DoResult | dict[str, Any], folder_id: str | None) 
         f"file_id='{result.file_id}', folder_id=…) it into a folder."
     )
     return result
+
+
+def validate_drive_properties(properties: Any) -> dict[str, str] | None:
+    """Validate public Drive file properties (Promise 13 / mise-vehojo).
+
+    Drive allows public properties visible to all OAuth clients (unlike private
+    appProperties). Each key + value pair is capped at 124 bytes in UTF-8.
+    """
+    if properties is None:
+        return None
+    if not isinstance(properties, dict):
+        raise ValueError("properties must be a dict of {key: value} strings.")
+    cleaned: dict[str, str] = {}
+    for k, v in properties.items():
+        if not isinstance(k, str) or not k.strip():
+            raise ValueError(f"Drive property key must be a non-empty string, got {k!r}.")
+        if not isinstance(v, str):
+            raise ValueError(f"Drive property value for {k!r} must be a string, got {type(v).__name__}.")
+        if len(k.encode("utf-8")) + len(v.encode("utf-8")) > 124:
+            raise ValueError(
+                f"Drive property {k!r} exceeds Google's 124-byte UTF-8 limit for key + value."
+            )
+        cleaned[k] = v
+    return cleaned

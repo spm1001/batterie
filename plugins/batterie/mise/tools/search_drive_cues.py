@@ -1,6 +1,6 @@
 """Drive search honesty cues (mise-jefaki).
 
-Two ways a Drive result set lies by omission, each with its own cue:
+Three ways a Drive result set lies by omission, each with its own cue:
 
 - `drive_incomplete` — Google's incompleteSearch flag: corpora=allDrives lets
   the API stop before covering every drive and say so only here. Distinct from
@@ -11,9 +11,14 @@ Two ways a Drive result set lies by omission, each with its own cue:
   substrings. Measured live 2026-08-24; raw results in
   docs/research/2026-08-24-jefaki-name-probe/.
 
+- `drive_mail_syntax` — Gmail's operators reach Drive as plain words on the
+  default sources, so a mail-style search says "no files" whatever Drive holds.
+
 Sibling of tools/search.py (the search_calendar pattern) so the orchestrator
 stays under the module-size ceiling.
 """
+
+import re
 
 from validation import has_tokenising_separator, name_contains_terms
 
@@ -25,6 +30,21 @@ def drive_incomplete_cue() -> str:
         "every drive corpus, so this result set (including a zero) may be "
         "PARTIAL, not the population. Retry, narrow the query, or scope with "
         "folder_id before reading absence."
+    )
+
+
+def drive_truncated_cue(count: int, next_cursor: str | None) -> str:
+    """Truncation cue naming the pagination cursor when available (mise-gajicu)."""
+    tail = (
+        f" Pass cursor='{next_cursor}' with the same query to fetch the next page, "
+        "narrow the query, or raise max_results."
+        if next_cursor else
+        " Narrow the query or raise max_results."
+    )
+    return (
+        f"Results capped at {count} — MORE MATCHED. "
+        "This is a ceiling, not a population: do not read an absence here "
+        f"as proof a file doesn't exist.{tail}"
     )
 
 
@@ -52,4 +72,19 @@ def name_semantics_cue(raw_query: str) -> str | None:
         "whole token, exact equality (name = with the full filename), a "
         "fullText search, or a folder listing. Measured 2026-08-24 "
         "(mise-jefaki)."
+    )
+
+
+_MAIL_OPERATOR = re.compile(
+    r"(?:^|[\s(-])(?:from|to|cc|bcc|subject|after|before|newer_than|older_than|has|in|is|label|filename|category):\S",
+    re.IGNORECASE)
+
+
+def mail_syntax_cue(query: str) -> str | None:
+    """For a query written for Gmail that also went to Drive (a cold Gemini's find, 27 Dec 2026)."""
+    if not _MAIL_OPERATOR.search(query):
+        return None
+    return (
+        "This query uses Gmail operators, and Drive matched them as ordinary words, so the Drive rows (or "
+        "none) say nothing about what files exist. For files, search again with sources=['drive'] and plain words."
     )

@@ -32,6 +32,7 @@ unknown (their messages would count as unread), the count is withheld with
 the reason rather than reported low.
 """
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -39,8 +40,8 @@ from pathlib import Path
 from typing import Any
 
 from adapters.chat import (
-    get_message, get_read_state, get_space, get_thread_read_state, list_members, list_messages,
-    search_messages,
+    download_attachment, get_message, get_read_state, get_space, get_thread_read_state,
+    list_members, list_messages, search_messages,
 )
 from cues_util import current_user_email
 from extractors.chat import (
@@ -63,6 +64,62 @@ THREAD_STATE_CAP = 40
 # Unread hits read back from Google's search for one space, to count those
 # older than the window (the busiest live space held 115).
 SPACE_UNREAD_CAP = 500
+_MAX_UPLOAD_FILES = 20
+_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _safe_attachment_name(raw: str, used: set[str]) -> str:
+    """Safe, unique filename inside attachments/."""
+    base = Path(raw or "attachment").name.strip() or "attachment"
+    clean = _SAFE_NAME_RE.sub("_", base).lstrip(".") or "attachment"
+    stem, suffix = (clean.rsplit(".", 1)[0], "." + clean.rsplit(".", 1)[1]) if "." in clean else (clean, "")
+    candidate = clean
+    n = 2
+    while candidate.lower() in used:
+        candidate = f"{stem}_{n}{suffix}"
+        n += 1
+    used.add(candidate.lower())
+    return candidate
+
+
+def _download_chat_uploads(
+    messages: list[dict[str, Any]], warnings: list[str],
+) -> tuple[dict[str, str], dict[str, bytes]]:
+    """Fetch direct Chat uploads via media.download (mise-en-space-kuvuca).
+
+    Returns (resourceName -> 'attachments/<name>', 'attachments/<name>' -> bytes).
+    Fails open per attachment so one unreadable upload never loses the conversation.
+    """
+    downloaded: dict[str, str] = {}
+    payloads: dict[str, bytes] = {}
+    used: set[str] = set()
+    skipped_cap = 0
+    for m in sorted(messages, key=lambda x: x.get("createTime", "")):
+        for att in m.get("attachment") or []:
+            if (att.get("driveDataRef") or {}).get("driveFileId"):
+                continue
+            res_name = (att.get("attachmentDataRef") or {}).get("resourceName")
+            if not res_name or res_name in downloaded:
+                continue
+            if len(downloaded) >= _MAX_UPLOAD_FILES:
+                skipped_cap += 1
+                continue
+            label = att.get("contentName") or "attachment"
+            try:
+                raw = download_attachment(res_name)
+            except MiseError as e:
+                warnings.append(f"Could not download Chat upload '{label}': {e.message}")
+                continue
+            if len(raw) > _MAX_UPLOAD_BYTES:
+                warnings.append(f"Skipped Chat upload '{label}' ({len(raw)} bytes exceeds 25 MB limit).")
+                continue
+            rel = f"attachments/{_safe_attachment_name(label, used)}"
+            downloaded[res_name] = rel
+            payloads[rel] = raw
+    if skipped_cap:
+        warnings.append(f"{skipped_cap} more direct Chat upload(s) skipped (cap {_MAX_UPLOAD_FILES} per fetch).")
+    return downloaded, payloads
 
 
 def _best_effort(what: str, fn: Any, *args: Any, warnings: list[str], **kw: Any) -> Any:
@@ -174,11 +231,13 @@ def fetch_chat(ref: ChatRef, base_path: Path | None = None) -> FetchResult:
     unread, unread_older, unread_gap = _unread(
         ref.space, messages, me, truncated=truncated, thread=thread)
 
+    downloaded, upload_payloads = _download_chat_uploads(messages, warnings)
+
     label = space_label(space, members, me)
     title = f"Thread in {label}" if thread else label
     content = render_conversation(
         title, space, messages, members, truncated=truncated, thread=thread,
-        target=ref.message, unread=unread,
+        target=ref.message, unread=unread, downloaded=downloaded,
     )
 
     resource_id = (thread or ref.space).rsplit("/", 1)[-1]
@@ -198,12 +257,18 @@ def fetch_chat(ref: ChatRef, base_path: Path | None = None) -> FetchResult:
         metadata["web_link"] = space["spaceUri"]
 
     extra = {**metadata, "participants": who}
+    if upload_payloads:
+        extra["downloaded_attachments"] = sorted(upload_payloads)
     if warnings:
         extra["warnings"] = warnings
     # Two links into one thread arrive under different names (the router locks on
     # the name) and land in one folder, so the folder's own id is locked here too.
     with deposit_lock(thread or ref.space):
         folder = get_deposit_folder("chat", title, resource_id, base_path=base_path)
+        for rel, data in upload_payloads.items():
+            dest = folder / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
         content_path = write_content(folder, content)
         write_manifest(folder, "chat", title, ref.name, extra=extra)
 
@@ -237,11 +302,15 @@ def fetch_chat(ref: ChatRef, base_path: Path | None = None) -> FetchResult:
                 "query='is:unread') lists them; fetch a hit's thread to read one. "
                 "The count comes from Google's Chat search, which skips muted "
                 "spaces and app messages, so it can run low.")
+    if upload_payloads:
+        cues["downloaded_attachments"] = sorted(upload_payloads)
     if any(m.get("attachment") for m in messages):
         cues["chat_attachments"] = (
-            "Attachments are listed in content.md, not downloaded. Drive "
-            "attachments carry a fetch('<id>') you can run; files uploaded "
-            "straight to Chat are named only."
+            "Drive attachments carry a fetch('<id>') in content.md; direct Chat "
+            "uploads are saved under attachments/ in the deposit folder."
+            if upload_payloads else
+            "Attachments are listed in content.md. Drive attachments carry a "
+            "fetch('<id>') you can run."
         )
     if space.get("spaceHistoryState") == "HISTORY_OFF":
         warnings.append("History is off in this space: Google keeps its messages 24 hours only.")

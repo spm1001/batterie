@@ -696,7 +696,11 @@ def parse_chat_reference(value: str) -> ChatRef | None:
     if len(path) >= 2 and path[0] == 'u' and path[1].isdigit():
         path = path[2:]
     if len(path) >= 3 and path[0] == 'app' and path[1] in ('chat', 'room', 'dm'):
-        return _chat_ref_from_ids(path[2:5])  # the web app's address bar (seen 2026-11-16)
+        # Chrome redirects /room/S/T to /app/chat/S/topic/T (Q8, 27 Dec 2026).
+        tail = path[2:]
+        if len(tail) >= 3 and tail[1] == 'topic':
+            tail = [tail[0], *tail[2:]]
+        return _chat_ref_from_ids(tail[:3])  # the web app's address bar (seen 2026-11-16)
     if len(path) >= 2 and path[0] in ('room', 'dm'):
         return _chat_ref_from_ids(path[1:4])
     return None
@@ -1052,6 +1056,17 @@ def detect_fetch_input_problem(file_id: str) -> str | None:
 
         # Workspace file URLs are fine if an ID is extractable from the path/query.
         if any(domain in s for domain in _WORKSPACE_FILE_DOMAINS):
+            # Forms responder links (/forms/d/e/1FAIpQL.../viewform) carry a public
+            # responder ID, not a Drive file ID — GOOGLE_DRIVE_ID_PATTERN would
+            # otherwise match '/d/e/' and 404 on file ID 'e' (mise-en-space-noluwo).
+            if "docs.google.com/forms/" in s and re.search(r"/forms/d/e/([^/?#]+)", s):
+                return (
+                    f"'{head}' is a Google Forms responder link (/forms/d/e/…/viewform), "
+                    f"not an edit link. Google gives responder links a different public ID "
+                    f"that the Forms and Drive APIs refuse with 404. Pass the form's edit "
+                    f"URL (/forms/d/<formId>/edit), or find its Drive file ID with "
+                    f"search(query='<form title>', type='form')."
+                )
             if GOOGLE_DRIVE_ID_PATTERN.search(s) or GOOGLE_DRIVE_QUERY_PATTERN.search(s):
                 return None  # genuine Drive/Docs/Sheets/Slides URL — let it through
 

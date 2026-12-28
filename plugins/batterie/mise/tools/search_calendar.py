@@ -10,13 +10,13 @@ sibling owns this logic?" move, .bon/understanding.md).
 
 import re
 from collections import defaultdict
-from datetime import datetime, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from adapters.calendar import lookup_calendar_timezone
 from html_convert import html_to_text_with_links
-from models import CalendarEvent
+from models import CalendarAttendee, CalendarEvent
 from tools.events_util import validate_properties
 
 # httpx's own message quotes the status: "Client error '404 Not Found' for url '…'"
@@ -81,7 +81,59 @@ def calendar_property_filter(
     return [f"{k}={v}" for k, v in cleaned.items()]
 
 
-def format_calendar_result(event: CalendarEvent, with_properties: bool = False) -> dict[str, Any]:
+_GUESTS_SHOWN = 10  # for token efficiency; the row says when there are more
+# Shared by strangers, so "same domain" says nothing about who is a colleague.
+_PUBLIC_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "icloud.com", "yahoo.com"}
+
+
+def _is_you(guest: CalendarAttendee, my_email: str | None) -> bool:
+    """Google's own mark means the calendar it was read from, which may not be you."""
+    return guest.is_self or bool(my_email) and guest.email.lower() == str(my_email).lower()
+
+
+def _aware(stamp: str | None) -> datetime | None:
+    """A timed bound as an instant; None for an all-day date or nothing."""
+    try:
+        moment = datetime.fromisoformat(stamp or "")
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else None
+
+
+def show_in_zone(event: CalendarEvent, zone: tzinfo | None) -> None:
+    """Put an event's times on the user's clock. Google sends them on the calendar's
+    own: a 10:00 London meeting on a UTC calendar arrives as 09:00Z."""
+    if zone is None:
+        return
+    for name in ("start_time", "end_time", "original_start"):
+        if moment := _aware(getattr(event, name)):
+            setattr(event, name, moment.astimezone(zone).isoformat())
+
+
+def _time_facts(event: CalendarEvent) -> dict[str, Any]:
+    facts: dict[str, Any] = {}
+    start = _aware(event.start_time)
+    if start is None:
+        try:  # Google's all-day end is the day after the last one
+            last = date.fromisoformat(event.end_time) - timedelta(days=1)
+        except ValueError:
+            return facts
+        facts = {"all_day": True, "last_day": max(last.isoformat(), event.start_time)}
+    elif event.time_zone:
+        try:
+            if start.utcoffset() != start.astimezone(ZoneInfo(event.time_zone)).utcoffset():
+                facts["made_in_zone"] = event.time_zone
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    if event.original_start and event.original_start != event.start_time and (
+            start is None or _aware(event.original_start) != start):
+        facts["moved_from"] = event.original_start  # this week only; the series stays put
+    return facts
+
+
+def format_calendar_result(
+    event: CalendarEvent, with_properties: bool = False, my_email: str | None = None,
+) -> dict[str, Any]:
     """Convert CalendarEvent to JSON-serializable dict for search results."""
     human_attendees = [a for a in event.attendees if not a.is_resource]
     result: dict[str, Any] = {
@@ -93,10 +145,31 @@ def format_calendar_result(event: CalendarEvent, with_properties: bool = False) 
         "organizer": event.organizer_email,
         "attendee_count": len(human_attendees),
         "attendees": [
-            {"email": a.email, "name": a.display_name, "status": a.response_status}
-            for a in human_attendees[:10]  # Cap for token efficiency
+            {"email": a.email, "name": a.display_name, "status": a.response_status,
+             **({"optional": True} if a.optional else {}), **({"you": True} if _is_you(a, my_email) else {})}
+            # Yours comes first when the list is cut, so your own answer always shows.
+            for a in (human_attendees if len(human_attendees) <= _GUESTS_SHOWN
+                      else sorted(human_attendees, key=lambda a: not _is_you(a, my_email))[:_GUESTS_SHOWN])
         ],
     }
+    if len(human_attendees) > _GUESTS_SHOWN:
+        result["attendees_shown"] = f"{_GUESTS_SHOWN} of {len(human_attendees)}; fetch html_link for all"
+    # Enough to judge the event by without opening it (workspace-suite promise 4).
+    for key, value in (("calendar", event.calendar), ("created", event.created), ("updated", event.updated),
+                       ("series_id", event.series_id)):
+        if value:
+            result[key] = value
+    result.update(_time_facts(event))
+    if event.creator_email and event.creator_email != event.organizer_email:
+        result["put_in_by"] = event.creator_email
+    if event.visibility in ("private", "confidential"):
+        result["visibility"] = "private"
+    home = (my_email or "").rpartition("@")[2].lower()
+    if home and home not in _PUBLIC_MAIL:
+        outside = [a for a in human_attendees if a.email and not a.is_self
+                   and a.email.rpartition("@")[2].lower() not in (home, "group.calendar.google.com")]
+        if outside:
+            result["guests_from_outside"] = len(outside)
     # Detail lane (mise-wavotu): emit only when informative, judge nothing —
     # soft-vs-hard is the READER's call; these are the facts that inform it.
     if event.transparency == "transparent":
@@ -111,6 +184,8 @@ def format_calendar_result(event: CalendarEvent, with_properties: bool = False) 
             for a in event.attachments
         ]
         result["attachment_count"] = len(event.attachments)
+    if event.location:  # as typed; a booked room's own answer is under resources
+        result["location"] = event.location
     if event.meet_link:
         result["meet_link"] = event.meet_link
     # Private keys (create_event's properties=, plus mise's mint stamps) — so a
@@ -140,6 +215,8 @@ def format_calendar_result(event: CalendarEvent, with_properties: bool = False) 
     guests = [a for a in human_attendees if not a.is_self]
     if guests and all(a.response_status == "declined" for a in guests):
         result["all_guests_declined"] = True
+    if guests or event.guests_can_modify:  # can they move it themselves? (mise-en-space-lolilo)
+        result["guests_can_modify"] = event.guests_can_modify
     return result
 
 
@@ -271,6 +348,15 @@ def window_timezone() -> tuple[tzinfo, str | None]:
         return ZoneInfo(name), None
     except (ZoneInfoNotFoundError, ValueError):
         return timezone.utc, f"your diary's timezone {name!r} is unknown to this server" + _UTC_FALLBACK
+
+
+def own_clock() -> tzinfo | None:
+    """The user's zone for showing times, or None to leave them as Google sent them."""
+    name, _ = lookup_calendar_timezone()
+    try:
+        return ZoneInfo(name) if name else None
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
 
 
 def calendar_window_cue(

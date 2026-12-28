@@ -290,28 +290,9 @@ def _iter_checkbox_paragraphs(
 
 
 def annotate_checkbox_states(tabs: list[DocTab], states: list[bool]) -> str | None:
-    """Tag each checkbox paragraph with its checked-state from the export oracle.
-
-    Walks all tabs in reading order, zipping checkbox paragraphs against the
-    parsed export markers, mutating each paragraph dict in place to add
-    `_mise_checkbox_checked` (bool). Returns None on success, or a warning
-    string if the counts don't align — in which case NOTHING is annotated and
-    the extractor renders plain bullets (never a wrong tick).
-    """
-    checkbox_paras: list[dict[str, Any]] = []
-    for tab in tabs:
-        checkbox_paras.extend(
-            _iter_checkbox_paragraphs(tab.body.get("content", []), tab.lists)
-        )
-    if len(checkbox_paras) != len(states):
-        return (
-            f"Checkbox tick-state suppressed: {len(checkbox_paras)} checkbox items "
-            f"in the document but {len(states)} in the markdown export — cannot "
-            f"align, rendering plain bullets."
-        )
-    for para, checked in zip(checkbox_paras, states):
-        para["_mise_checkbox_checked"] = checked
-    return None
+    """Tag checkbox paragraphs with checked states from the export oracle (mise-kozesa)."""
+    from extractors.doc_checkboxes import align_checkbox_states
+    return align_checkbox_states(tabs, states, _iter_checkbox_paragraphs, _paragraph_is_checkbox)
 
 
 # =============================================================================

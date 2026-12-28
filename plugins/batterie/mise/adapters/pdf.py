@@ -26,6 +26,7 @@ from extractors.text_quality import looks_like_flattened_tables
 from adapters.drive import download_file, download_file_to_temp, get_file_size, STREAMING_THRESHOLD_BYTES
 from adapters.pdf_info import PdfCrop, count_pdf_pages, extract_pdf_crops, run_pdftotext
 from adapters.pdf_render import PdfThumbnailResult, render_pdf_pages
+from adapters.pdf_scrub import scrub_pdf_hidden_text
 
 # Threshold for the local-extraction fallback to Drive conversion (empirical,
 # Jan 2026): text PDFs yield 1000s of chars locally, scanned/image-only ones
@@ -44,6 +45,32 @@ class PdfConversionResult:
     thumbnails: PdfThumbnailResult | None = None
     pdf_pages: int | None = None  # poppler ground truth; None = unknown (mise-wujoga)
     crops: list[PdfCrop] = field(default_factory=list)  # embedded graphics (mise-jopohi)
+    injection_stripped: dict[str, int] = field(default_factory=dict)  # hidden-text scrub counts (mise-tezudu)
+    injection_check_note: str | None = None  # honest note when scrub couldn't run
+
+
+def _finish_pdf_result(
+    content: str,
+    method: Literal["pdftotext", "markitdown", "drive"],
+    warnings: list[str],
+    pdf_pages: int | None,
+    *,
+    file_bytes: bytes | None,
+    file_path: Path | None,
+) -> PdfConversionResult:
+    """Run hidden-text scrub on extracted PDF text and assemble PdfConversionResult."""
+    scrub = scrub_pdf_hidden_text(content, file_bytes=file_bytes, file_path=file_path)
+    if scrub.warning:
+        warnings.append(scrub.warning)
+    return PdfConversionResult(
+        content=scrub.content,
+        method=method,
+        char_count=len(scrub.content.strip()),
+        warnings=warnings,
+        pdf_pages=pdf_pages,
+        injection_stripped=scrub.stripped,
+        injection_check_note=scrub.unavailable_reason,
+    )
 
 
 def convert_pdf_content(
@@ -85,12 +112,9 @@ def convert_pdf_content(
         content = run_pdftotext(file_bytes=file_bytes, file_path=file_path)
         char_count = len(content.strip())
         if char_count >= min_chars_threshold:
-            return PdfConversionResult(
-                content=content,
-                method="pdftotext",
-                char_count=char_count,
-                warnings=warnings,
-                pdf_pages=pdf_pages,
+            return _finish_pdf_result(
+                content, "pdftotext", warnings, pdf_pages,
+                file_bytes=file_bytes, file_path=file_path,
             )
         # Thin text layer: markitdown reads the same layer and cannot see
         # more — go straight to Drive's server-side OCR.
@@ -133,12 +157,9 @@ def convert_pdf_content(
                     "falling back to Drive conversion"
                 )
             else:
-                return PdfConversionResult(
-                    content=content,
-                    method="markitdown",
-                    char_count=char_count,
-                    warnings=warnings,
-                    pdf_pages=pdf_pages,
+                return _finish_pdf_result(
+                    content, "markitdown", warnings, pdf_pages,
+                    file_bytes=file_bytes, file_path=file_path,
                 )
 
     # 3. Drive server-side conversion — the OCR-capable fallback
@@ -155,12 +176,9 @@ def convert_pdf_content(
     # Collect conversion warnings
     warnings.extend(conversion_result.warnings)
 
-    return PdfConversionResult(
-        content=conversion_result.content,
-        method="drive",
-        char_count=len(conversion_result.content.strip()),
-        warnings=warnings,
-        pdf_pages=pdf_pages,
+    return _finish_pdf_result(
+        conversion_result.content, "drive", warnings, pdf_pages,
+        file_bytes=file_bytes, file_path=file_path,
     )
 
 

@@ -31,36 +31,39 @@ from workspace import get_deposit_folder, write_content, write_figures, write_ma
 from .common import (
     _build_cues, _build_email_context_metadata, _deposit_pdf_thumbnails,
     _enrich_with_comments, _write_per_tab_csvs, deposit_sheet_notes, page_picture_cue, add_file_provenance, suggestion_cues,
-    deposit_pdf_crops, is_text_file, pdf_page_fidelity,
+    deposit_pdf_crops, injection_cues, is_text_file, pdf_page_fidelity,
 )
 from .decorations import build_doc_structure, build_slides_index
+from .drive_revisions import fetch_drive_revisions
 from .drive_shortcut import follow_shortcut
 from .drive_restricted import refuse_if_download_restricted
+from .form_helpers import enrich_form_deposit, load_form_responses
 
 
-# Manifest provenance (dates + last-modifier) lives in common.py beside the
-# other cross-fetcher deposit helpers — logic there, call sites here.
-
-
-def fetch_drive(file_id: str, base_path: Path | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool | None = None, crops: bool = True) -> FetchResult | FetchError:
+def fetch_drive(file_id: str, base_path: Path | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", thumbnails: bool | None = None, crops: bool = True, cursor: str | None = None, revisions: bool | str = False) -> FetchResult | FetchError:
     """Fetch Drive file, route by type, extract content, deposit to workspace."""
-    opts: dict[str, Any] = dict(base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
+    opts: dict[str, Any] = dict(base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops, cursor=cursor, revisions=revisions)
     metadata = get_file_metadata(file_id)
     if metadata.get("mimeType") == GOOGLE_SHORTCUT_MIME:  # one hop to the target, disclosed (mise-rosifa)
         return follow_shortcut(file_id, metadata, lambda tid, tmeta: _route_drive(tid, tmeta, **opts))
     return _route_drive(file_id, metadata, **opts)
 
 
-def _route_drive(file_id: str, metadata: dict[str, Any], *, base_path: Path | None, recursive: bool, tabs: list[str] | None, suggestions: str, thumbnails: bool | None, crops: bool) -> FetchResult | FetchError:
+def _route_drive(file_id: str, metadata: dict[str, Any], *, base_path: Path | None, recursive: bool, tabs: list[str] | None, suggestions: str, thumbnails: bool | None, crops: bool, cursor: str | None = None, revisions: bool | str = False) -> FetchResult | FetchError:
     """Route by MIME type with metadata in hand. Never follows shortcuts, so a shortcut's target cannot loop."""
-    refuse_if_download_restricted(file_id, metadata)  # Google won't release the bytes: teach, before asking (mise-radija)
     mime_type = metadata.get("mimeType", "")
     title = metadata.get("name", "untitled")
-    # Parse email context for cross-source linkage (exfil'd files)
+    if revisions:
+        if mime_type == GOOGLE_FOLDER_MIME:
+            return FetchError(kind="invalid_input", message="Folders do not have revision history in Google Drive.", file_id=file_id, name=title)
+        return fetch_drive_revisions(file_id, title, metadata, revisions=revisions, base_path=base_path)
+    if cursor and mime_type != GOOGLE_FOLDER_MIME:
+        return FetchError(kind="invalid_input", message="cursor= paginates Drive folder listings only.", file_id=file_id, name=title)
+    refuse_if_download_restricted(file_id, metadata)  # Google won't release the bytes: teach, before asking (mise-radija)
     email_context = parse_email_context(metadata.get("description"))
 
     if mime_type == GOOGLE_FOLDER_MIME:
-        return fetch_folder(file_id, title, metadata, base_path=base_path, recursive=recursive)
+        return fetch_folder(file_id, title, metadata, base_path=base_path, recursive=recursive, cursor=cursor)
     elif mime_type == GOOGLE_DOC_MIME:
         return fetch_doc(file_id, title, metadata, email_context, base_path=base_path, suggestions=suggestions)
     elif mime_type == GOOGLE_SHEET_MIME:
@@ -88,53 +91,42 @@ def _route_drive(file_id: str, metadata: dict[str, Any], *, base_path: Path | No
         )
 
 
-def fetch_folder(folder_id: str, title: str, metadata: dict[str, Any], *, base_path: Path | None = None, recursive: bool = False) -> FetchResult:
+def fetch_folder(folder_id: str, title: str, metadata: dict[str, Any], *, base_path: Path | None = None, recursive: bool = False, cursor: str | None = None) -> FetchResult | FetchError:
     """Fetch Drive folder — deposit directory listing as content.md."""
     if recursive:
+        if cursor:
+            return FetchError(kind="invalid_input", message="cursor= cannot combine with recursive=True — use cursor= on single-level folder listings.", file_id=folder_id, name=title)
         return _fetch_folder_recursive(folder_id, title, base_path=base_path)
 
-    listing = adapter_list_folder(folder_id)
+    listing = adapter_list_folder(folder_id, page_token=cursor) if cursor else adapter_list_folder(folder_id)
     content = extract_folder_content(listing, title=title)
-
     folder_path = get_deposit_folder("folder", title, folder_id, base_path=base_path)
     content_path = write_content(folder_path, content)
-
+    file_props = {f.id: f.properties for f in listing.files if f.properties}
     extra: dict[str, Any] = {
-        "file_count": listing.file_count,
-        "folder_count": listing.folder_count,
-        "types": listing.types,
-        "truncated": listing.truncated,
+        "file_count": listing.file_count, "folder_count": listing.folder_count,
+        "types": listing.types, "truncated": listing.truncated,
     }
+    if listing.next_page_token:
+        extra["next_cursor"] = listing.next_page_token
     if listing.truncated:
-        extra["truncation_warning"] = f"Folder has more than {listing.item_count} items — only first 300 shown"
+        extra["truncation_warning"] = f"Folder has more than {listing.item_count} items — pass cursor= for next page"
+    if file_props:
+        extra["file_properties"] = file_props
+    add_file_provenance(extra, metadata)
     write_manifest(folder_path, "folder", title, folder_id, extra=extra)
-
     result_meta: dict[str, Any] = {
-        "title": title,
-        "file_count": listing.file_count,
-        "folder_count": listing.folder_count,
-        "types": listing.types,
+        "title": title, "file_count": listing.file_count,
+        "folder_count": listing.folder_count, "types": listing.types,
     }
-
-    warnings: list[str] = []
-    if listing.truncated:
-        warnings.append(f"Folder truncated — showing first 300 of {listing.item_count}+ items")
-
-    cues = _build_cues(folder_path, warnings=warnings if warnings else None)
-    cues["file_count"] = listing.file_count
-    cues["folder_count"] = listing.folder_count
-    cues["types"] = listing.types
+    warnings = [f"Folder truncated — pass cursor='{listing.next_page_token}' for next page"] if listing.truncated and listing.next_page_token else ([f"Folder truncated — showing first 300 of {listing.item_count}+ items"] if listing.truncated else [])
+    cues = _build_cues(folder_path, warnings=warnings or None)
+    cues.update({"file_count": listing.file_count, "folder_count": listing.folder_count, "types": listing.types})
     if listing.truncated:
         cues["truncated"] = True
-
-    return FetchResult(
-        path=str(folder_path),
-        content_file=str(content_path),
-        format="markdown",
-        type="folder",
-        metadata=result_meta,
-        cues=cues,
-    )
+    if listing.next_page_token:
+        cues["next_cursor"] = listing.next_page_token
+    return FetchResult(path=str(folder_path), content_file=str(content_path), format="markdown", type="folder", metadata=result_meta, cues=cues)
 
 
 def _fetch_folder_recursive(folder_id: str, title: str, *, base_path: Path | None = None) -> FetchResult:
@@ -345,8 +337,12 @@ def fetch_sheet(sheet_id: str, title: str, metadata: dict[str, Any], email_conte
 
 def fetch_slides(presentation_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None, thumbnails: bool | None = None) -> FetchResult:
     """Fetch Google Slides with open comments included."""
-    # Selective logic in adapter skips stock photos/text-only slides
-    presentation_data = fetch_presentation(presentation_id, include_thumbnails=thumbnails is not False)
+    # Selective by default (None); thumbnails=True renders every slide; False skips all
+    presentation_data = (
+        fetch_presentation(presentation_id, include_thumbnails=True, all_thumbnails=True)
+        if thumbnails is True else
+        fetch_presentation(presentation_id, include_thumbnails=thumbnails is not False)
+    )
     content = extract_slides_content(presentation_data)
 
     folder = get_deposit_folder("slides", title, presentation_id, base_path=base_path)
@@ -359,19 +355,22 @@ def fetch_slides(presentation_id: str, title: str, metadata: dict[str, Any], ema
         if slide.thumbnail_bytes:
             write_thumbnail(folder, slide.thumbnail_bytes, slide.index)
             thumbnail_count += 1
-        elif thumbnails is not False and slide.needs_thumbnail:
+        elif thumbnails is True or (thumbnails is not False and slide.needs_thumbnail):
             # Thumbnail was requested but not received
             thumbnail_failures.append(slide.index + 1)  # 1-indexed for humans
 
     # Enrich with open comments (sous-chef philosophy)
     open_comment_count, _ = _enrich_with_comments(presentation_id, folder, surface="slides", slides=presentation_data.slides, warnings=presentation_data.warnings)
 
+    skipped_slides = [s.index + 1 for s in presentation_data.slides if s.is_skipped]
     extra: dict[str, Any] = {
         "slide_count": len(presentation_data.slides),
         "has_thumbnails": thumbnail_count > 0,
         "thumbnail_count": thumbnail_count,
         "slides_index": build_slides_index(presentation_data),
     }
+    if skipped_slides:
+        extra["skipped_slides"] = skipped_slides
     if thumbnail_failures:
         extra["thumbnail_failures"] = thumbnail_failures
     if presentation_data.warnings:
@@ -407,54 +406,31 @@ def fetch_slides(presentation_id: str, title: str, metadata: dict[str, Any], ema
 
 
 def fetch_form_file(file_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None) -> FetchResult:
-    """Fetch Google Form — deposits question structure as markdown."""
+    """Fetch Google Form — deposits question structure, settings, and responses as markdown."""
     form_data = adapter_fetch_form(file_id)
-    content = extract_form_content(form_data)
-
+    responses, resp_truncated, resp_warning = load_form_responses(file_id)
+    content = (extract_form_content(form_data, responses=responses, responses_truncated=resp_truncated)
+               if responses is not None else extract_form_content(form_data))
     folder = get_deposit_folder("form", title, file_id, base_path=base_path)
     content_path = write_content(folder, content)
-
     (folder / "structure.json").write_bytes(orjson.dumps(form_data, option=orjson.OPT_INDENT_2))
-
     items = form_data.get("items", [])
-    question_count = sum(
-        1 for i in items if "questionItem" in i or "questionGroupItem" in i
-    )
+    question_count = sum(1 for i in items if "questionItem" in i or "questionGroupItem" in i)
     section_count = sum(1 for i in items if "pageBreakItem" in i)
     is_quiz = form_data.get("settings", {}).get("quizSettings", {}).get("isQuiz", False)
-
-    extra: dict[str, Any] = {
-        "question_count": question_count,
-        "section_count": section_count,
-        "is_quiz": is_quiz,
-    }
-    if form_data.get("linkedSheetId"):
-        extra["linked_sheet_id"] = form_data["linkedSheetId"]
-    add_file_provenance(extra, metadata)
-    write_manifest(folder, "form", title, file_id, extra=extra)
-
-    result_meta: dict[str, Any] = {
-        "title": title,
-        "question_count": question_count,
-        "section_count": section_count,
-    }
+    extra: dict[str, Any] = {"question_count": question_count, "section_count": section_count, "is_quiz": is_quiz}
+    result_meta: dict[str, Any] = {"title": title, "question_count": question_count, "section_count": section_count}
     if is_quiz:
         result_meta["is_quiz"] = True
     if form_data.get("linkedSheetId"):
-        result_meta["linked_sheet_id"] = form_data["linkedSheetId"]
+        extra["linked_sheet_id"] = result_meta["linked_sheet_id"] = form_data["linkedSheetId"]
     if email_context:
         result_meta["email_context"] = _build_email_context_metadata(email_context)
-
     cues = _build_cues(folder, email_context=email_context)
-
-    return FetchResult(
-        path=str(folder),
-        content_file=str(content_path),
-        format="markdown",
-        type="form",
-        metadata=result_meta,
-        cues=cues,
-    )
+    enrich_form_deposit(folder, form_data, responses, resp_truncated, resp_warning, extra, result_meta, cues)
+    add_file_provenance(extra, metadata)
+    write_manifest(folder, "form", title, file_id, extra=extra)
+    return FetchResult(path=str(folder), content_file=str(content_path), format="markdown", type="form", metadata=result_meta, cues=cues)
 
 
 def fetch_video(file_id: str, title: str, metadata: dict[str, Any], email_context: EmailContext | None = None, *, base_path: Path | None = None) -> FetchResult:
@@ -558,7 +534,7 @@ def fetch_pdf(file_id: str, title: str, metadata: dict[str, Any], email_context:
         folder,
         warnings=result.warnings,
         email_context=email_context,
-    ) | page_picture_cue(thumbnails)
+    ) | page_picture_cue(thumbnails) | injection_cues(result)
 
     return FetchResult(
         path=str(folder),
@@ -625,12 +601,12 @@ def fetch_office(file_id: str, title: str, metadata: dict[str, Any], office_type
         extra_office["raw_file"] = raw_file
     if result.warnings:
         extra_office["warnings"] = result.warnings
+    if result.injection_stripped:
+        extra_office["injection_stripped"] = result.injection_stripped
     add_file_provenance(extra_office, metadata)
     write_manifest(folder, office_type, title, file_id, extra=extra_office if extra_office else None)
 
-    result_meta: dict[str, Any] = {
-        "title": title,
-    }
+    result_meta: dict[str, Any] = {"title": title}
     if email_context:
         result_meta["email_context"] = _build_email_context_metadata(email_context)
 
@@ -640,7 +616,7 @@ def fetch_office(file_id: str, title: str, metadata: dict[str, Any], office_type
         email_context=email_context,
         tab_names=tab_names,
         formula_count=formula_count if formula_count else 0,
-    ) | notes
+    ) | notes | injection_cues(result)
 
     return FetchResult(
         path=str(folder),

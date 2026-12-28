@@ -147,6 +147,7 @@ class Mise:
         time_max: str | None = None,
         calendar_id: str | None = None,
         properties: dict[str, str] | None = None,
+        cursor: str | None = None,
     ) -> SearchResult:
         """Find files/emails/events; metadata plus preview, results deposited.
 
@@ -170,7 +171,7 @@ class Mise:
             raw_query=raw_query,
             time_min=time_min,
             time_max=time_max,
-            calendar_id=calendar_id, properties=properties,
+            calendar_id=calendar_id, properties=properties, cursor=cursor,
         )
 
     def fetch(
@@ -184,6 +185,8 @@ class Mise:
         raw: bool = False,
         thumbnails: bool | None = None,
         crops: bool = True,
+        cursor: str | None = None,
+        revisions: bool | str = False,
     ) -> FetchResult | FetchError:
         """Deposit one artefact's converted content; return path + cues.
 
@@ -205,6 +208,8 @@ class Mise:
             raw=raw,
             thumbnails=thumbnails,
             crops=crops,
+            cursor=cursor,
+            revisions=revisions,
         )
 
     def do(self, operation: str, **params: Any) -> dict[str, Any]:

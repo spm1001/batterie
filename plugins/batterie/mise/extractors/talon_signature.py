@@ -17,8 +17,8 @@ from dataclasses import dataclass
 # concern (backtracking), we'd need to rewrite the pattern without named groups.
 import regex as re
 from extractors.signature_guards import (
-    REPLY_PREAMBLE, beheads_payload, drop_orphaned_preamble, has_anchored_link, is_texty,
-    revert_if_catastrophic, strip_warnings,
+    REPLY_PREAMBLE, beheads_payload, drop_orphaned_preamble, guard_sign_off, has_anchored_link,
+    holds_payload, is_texty, revert_if_catastrophic, strip_warnings,
 )
 
 log = logging.getLogger(__name__)
@@ -338,12 +338,7 @@ def strip_quoted_lines(msg_body: str) -> str:
 
 
 def strip_signature(msg_body: str) -> str:
-    """
-    Strip signature from message body, returning just the content.
-
-    This is a convenience wrapper around extract_signature() that
-    returns only the body (discarding the signature).
-    """
+    """extract_signature()'s body alone."""
     body, _ = extract_signature(msg_body)
     return body
 
@@ -423,7 +418,7 @@ def _strip_trailing_contact_block(body: str) -> tuple[str, list[str]]:
         has_phone = bool(_RE_PHONE.search(trailing))
 
         if url_count >= 3 or (url_count >= 1 and has_phone):
-            if has_anchored_link(trailing) or beheads_payload(lines, i):  # a call to action or payload
+            if has_anchored_link(trailing) or beheads_payload(lines, i) or holds_payload(trailing):  # a call to action or payload
                 return body, warnings
             stripped = '\n'.join(lines[:i]).rstrip()
             warnings.extend(strip_warnings(trailing))
@@ -446,7 +441,7 @@ def strip_signature_and_quotes(msg_body: str, automated: bool = False) -> tuple[
     Pipeline:
     0. Split off forwarded sections (unique content from outside the thread)
     1. Strip quoted lines (>) and an orphaned "On ... wrote:" from own content
-    2. Detect and strip signature (talon) from own content
+    2. Detect and strip signature (talon), unless words were typed under it
     3. Strip trailing URL-dense contact blocks from own content
     4. Reassemble with forwarded sections using delimiter
 
@@ -477,8 +472,10 @@ def strip_signature_and_quotes(msg_body: str, automated: bool = False) -> tuple[
     without_quotes = drop_orphaned_preamble(strip_quoted_lines(own_content))
     body, warnings = without_quotes, list[str]()
     if not automated:  # machine mail has no personal signature: its tail is payload (mise-woluso)
-        body, _ = extract_signature(without_quotes)
-        body, warnings = _strip_trailing_contact_block(body)
+        body, said = guard_sign_off(without_quotes, *extract_signature(without_quotes))
+        if said is not None:  # None: words were typed under the sign-off, so nothing is cut
+            body, warnings = _strip_trailing_contact_block(body)
+            warnings = said + warnings
 
     # Safety net (mise-rejula): measured against the post-quote body, because
     # quote removal is legitimate. Thresholds and rationale: signature_guards.

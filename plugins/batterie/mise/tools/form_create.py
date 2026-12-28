@@ -61,12 +61,43 @@ def _parse_spec(content: str) -> dict[str, Any]:
     )
 
 
+_VALID_EMAIL_COLLECTION = frozenset({"DO_NOT_COLLECT", "RESPONDER_INPUT", "VERIFIED"})
+
+
+def _extract_email_collection(spec: dict[str, Any]) -> str | None:
+    """Read emailCollectionType from top-level email_collection or settings.emailCollectionType."""
+    val = spec.get("email_collection")
+    if val is None and isinstance(spec.get("settings"), dict):
+        val = spec["settings"].get("emailCollectionType")
+    return str(val).strip().upper() if val is not None else None
+
+
+def _settings_requests(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Build Forms API updateSettings requests for supported spec settings."""
+    ec = _extract_email_collection(spec)
+    if not ec:
+        return []
+    return [{
+        "updateSettings": {
+            "settings": {"emailCollectionType": ec},
+            "updateMask": "emailCollectionType",
+        }
+    }]
+
+
 def _validate_spec(spec: dict[str, Any]) -> list[str]:
     """Validate a form spec. Returns list of errors (empty = valid)."""
     errors: list[str] = []
 
     if not spec.get("title"):
         errors.append("Missing required field: title")
+
+    ec = _extract_email_collection(spec)
+    if ec is not None and ec not in _VALID_EMAIL_COLLECTION:
+        errors.append(
+            f"Unknown email_collection '{ec}'. "
+            f"Supported: {sorted(_VALID_EMAIL_COLLECTION)}"
+        )
 
     questions = spec.get("questions", [])
     if not isinstance(questions, list):
@@ -197,6 +228,8 @@ def _spec_to_batch_requests(spec: dict[str, Any]) -> list[dict[str, Any]]:
             }
         })
 
+    requests.extend(_settings_requests(spec))
+
     for i, q in enumerate(spec.get("questions", [])):
         item = _build_question_item(q)
         requests.append({
@@ -220,12 +253,20 @@ def _api_create_form(title: str) -> dict[str, Any]:
 
 
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=False)
-def _api_batch_update(form_id: str, requests: list[dict[str, Any]]) -> dict[str, Any]:
+def _api_batch_update(
+    form_id: str,
+    requests: list[dict[str, Any]],
+    *,
+    write_control: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Add questions and settings to a form via batchUpdate."""
     client = get_sync_client()
+    body: dict[str, Any] = {"requests": requests}
+    if write_control:
+        body["writeControl"] = write_control
     return client.post_json(
         f"{_FORMS_API}/{form_id}:batchUpdate",
-        json_body={"requests": requests},
+        json_body=body,
     )
 
 
@@ -237,6 +278,7 @@ def create_form(
     source: str | None = None,
     base_path: str | None = None,
     page_setup: str | None = None,
+    properties: dict[str, str] | None = None,
 ) -> DoResult | dict[str, Any]:
     """Create a Google Form from a YAML or JSON spec.
 
@@ -350,6 +392,18 @@ def create_form(
                 f"Form created in My Drive root — moving it into folder "
                 f"{folder_id} failed ({e}). do(move, file_id='{form_id}', "
                 f"folder_id='{folder_id}') retries.")
+    if properties:
+        try:
+            get_sync_client().patch_json(
+                f"https://www.googleapis.com/drive/v3/files/{form_id}",
+                json_body={"properties": {"mise": "true", **properties}},
+                params={"supportsAllDrives": "true", "fields": "id,properties"},
+            )
+            cues["properties"] = properties
+        except Exception as e:  # noqa: BLE001 — the form exists; report tag failure
+            cues.setdefault("warnings", []).append(
+                f"Form created, but setting public properties failed ({e})."
+            )
     if page_setup:
         cues.setdefault("warnings", []).append(
             "page_setup= applies only to doc_type='doc' — ignored for this form.")

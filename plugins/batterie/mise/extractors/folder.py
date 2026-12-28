@@ -61,7 +61,13 @@ def extract_folder_content(listing: FolderListing, title: str = "") -> str:
 
     # --- Truncation notice ---
     if listing.truncated:
-        lines.append(f"> **Note:** Folder has more than {listing.item_count} items — only the first 300 are shown.")
+        more = (
+            f" Pass `cursor='{listing.next_page_token}'` to fetch the next page."
+            if listing.next_page_token else ""
+        )
+        lines.append(
+            f"> **Note:** Folder has more than {listing.item_count} items — only the first 300 are shown.{more}"
+        )
         lines.append("")
 
     return "\n".join(lines)

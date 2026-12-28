@@ -46,6 +46,7 @@ _METHOD_SCOPE = {
     "ListMemberships": "chat.memberships.readonly", "GetMembership": "chat.memberships.readonly",
     "ListMessages": "chat.messages.readonly", "GetMessage": "chat.messages.readonly",
     "SearchMessages": "chat.messages.readonly",
+    "DownloadMedia": "chat.messages.readonly",
     "GetSpaceReadState": "chat.users.readstate.readonly",
     "GetThreadReadState": "chat.users.readstate.readonly",
 }
@@ -235,3 +236,16 @@ def list_messages(
         token = None if not _call(client.get_json, f"{CHAT_API}/{space}/messages", subject,
                                   params=params).get("messages") else token
     return out, bool(token)
+
+
+@with_retry(max_attempts=3, idempotent=True)
+def download_attachment(resource_name: str) -> bytes:
+    """media.download — fetch raw bytes of a file uploaded straight to Chat (mise-en-space-kuvuca)."""
+    client = get_sync_client()
+    try:
+        return client.get_bytes(f"{CHAT_API}/media/{resource_name}", params={"alt": "media"})
+    except httpx.HTTPStatusError as e:
+        status = google_status(e)
+        if status in (401, 429) or status >= 500:
+            raise
+        raise _convert_error(e, f"attachment '{resource_name}'") from e

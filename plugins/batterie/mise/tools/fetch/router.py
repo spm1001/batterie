@@ -19,6 +19,8 @@ from .drive import fetch_drive
 from .drive_raw import apply_raw
 from .secret_cues import add_secret_cues
 from .chat import fetch_chat
+from .calendar_event import fetch_calendar_event
+from extractors.calendar_event import is_calendar_url
 from validation import parse_chat_reference
 
 # Tool bodies run concurrently since the serializer was lifted (mise-bapije,
@@ -102,7 +104,7 @@ def _self_sent_candidates() -> list[dict[str, str]] | None:
     return candidates or None
 
 
-def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", raw: bool = False, thumbnails: bool | None = None, crops: bool = True) -> FetchResult | FetchError:
+def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None = None, recursive: bool = False, tabs: list[str] | None = None, suggestions: str = "accepted", raw: bool = False, thumbnails: bool | None = None, crops: bool = True, cursor: str | None = None, revisions: bool | str = False) -> FetchResult | FetchError:
     """
     Main fetch entry point.
 
@@ -137,8 +139,20 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
         if chat_ref is not None:
             if attachment or raw:
                 return FetchError(kind="invalid_input", message="attachment= and raw= work with Gmail threads and Drive files only; Chat attachments are listed in the chat deposit")
+            if cursor or revisions:
+                return FetchError(kind="invalid_input", message="cursor= and revisions= apply to Google Drive files/folders only, not Google Chat")
             with _deposit_lock(chat_ref.name):
-                return fetch_chat(chat_ref, base_path=base_path)
+                result = fetch_chat(chat_ref, base_path=base_path)
+            if isinstance(result, FetchResult):
+                add_secret_cues(result)
+            return result
+        if is_calendar_url(file_id):  # a pasted event link (mise-en-space-reboto)
+            if attachment or raw or cursor or revisions:
+                return FetchError(kind="invalid_input", message="attachment=, raw=, cursor= and revisions= don't apply to a Calendar event; its attachments are listed in the deposit, each with a Drive ID to fetch")
+            result = fetch_calendar_event(file_id, base_path=base_path)
+            if isinstance(result, FetchResult):
+                add_secret_cues(result)
+            return result
         # Pre-flight: catch the two input shapes agents reliably get wrong (a 12-char
         # deposit-folder prefix; a non-fetchable URL) with a teaching error, before they
         # fall through to a bare Google 404 (mise-dizupe).
@@ -263,6 +277,8 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
                     "it deposits that attachment's original bytes beside its extraction."
                 ),
             )
+        if (cursor or revisions) and source == "gmail":
+            return FetchError(kind="invalid_input", message="cursor= and revisions= apply to Google Drive files/folders only, not Gmail threads")
         with _deposit_lock(normalized_id):
             if attachment:
                 result = fetch_attachment(normalized_id, attachment, base_path=base_path, raw=raw, thumbnails=thumbnails)
@@ -270,7 +286,7 @@ def do_fetch(file_id: str, base_path: Path | None = None, attachment: str | None
                 with quota_patience(45):  # every attachment draws on the one allowance
                     result = fetch_gmail(normalized_id, base_path=base_path)
             else:
-                result = fetch_drive(normalized_id, base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops)
+                result = fetch_drive(normalized_id, base_path=base_path, recursive=recursive, tabs=tabs, suggestions=suggestions, thumbnails=thumbnails, crops=crops, cursor=cursor, revisions=revisions)
                 if raw:  # the original bytes too, or instead of an unsupported_type refusal (mise-en-space-lasali)
                     result = apply_raw(normalized_id, result, base_path)
 

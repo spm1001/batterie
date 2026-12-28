@@ -172,6 +172,19 @@ def build_attachments(
     return attachments
 
 
+_DESCRIPTION_SHOWN = 1000
+
+
+def description_lines(label: str, text: str | None) -> list[str]:
+    """An event description as preview lines, one per line of text, so the human
+    reads what guests are sent. A cut is stated, never silent."""
+    if not text:
+        return []
+    shown = [line for line in text[:_DESCRIPTION_SHOWN].splitlines() if line.strip()]
+    left = len(text) - _DESCRIPTION_SHOWN
+    return [f"{label}:", *shown] + ([f"[… {left} more characters not shown]"] if left > 0 else [])
+
+
 def meet_request() -> dict[str, Any]:
     """A fresh conferenceData.createRequest — Google's Feb 2026 guidance is a
     new Meet code per event, never reused."""

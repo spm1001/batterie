@@ -15,24 +15,16 @@ Uses httpx via MiseSyncClient (Phase 1 migration).
 
 from typing import Any
 
-from adapters.drive import GOOGLE_DOC_MIME, GOOGLE_SHEET_MIME
+from adapters.drive import GOOGLE_DOC_MIME, GOOGLE_FORM_MIME, GOOGLE_SHEET_MIME
 from adapters.http_client import get_sync_client
-from tools.suggestions import (
-    _DIRECT,
-    _no_suggest_here,
-    _suggest_cues,
-    nbsp_hint,
-    suggest_write_control,
-)
+from tools.suggestions import _DIRECT, _no_suggest_here, _suggest_cues, nbsp_hint, suggest_write_control
 from models import DoResult, MiseError, ErrorKind
 from retry import with_retry
 from tools.common import NO_MATCH_WARNING, markdown_marker_hint
+from tools.form_edit import form_replace_text
 from tools.sheet_structure import sheet_rows_route
-from tools.doc_control_chars import (
-    apply_sanitise_cues,
-    find_string_warning,
-    sanitise_for_insert,
-)
+from tools.doc_control_chars import apply_sanitise_cues, find_string_warning, sanitise_for_insert
+from tools.doc_layout import clear_trailing_list_bullets, prepend_requests, warn_if_markdown
 from tools.doc_tabs import add_tab_with_content, get_doc_tabs_meta
 from tools.draft_replace import do_draft_replace_text
 from tools.plain_file import plain_prepend, plain_append, plain_replace_text
@@ -343,6 +335,8 @@ def do_replace_text(
         return _no_suggest_here(metadata.get("mimeType", ""), "replace_text")
     if metadata and metadata.get("mimeType") == GOOGLE_SHEET_MIME:
         return sheet_replace_text(file_id, find, content, metadata)
+    if metadata and metadata.get("mimeType") == GOOGLE_FORM_MIME:
+        return form_replace_text(file_id, find, content, metadata)
     if metadata and metadata.get("mimeType") != GOOGLE_DOC_MIME:
         return plain_replace_text(file_id, find, content, metadata)
     # Google Doc path only (mise-melaso). The replacement text rides
@@ -376,8 +370,8 @@ def _prepend(file_id: str, text: str, suggest: bool = False) -> DoResult:
     client = get_sync_client()
     meta = _get_doc_meta(client, file_id)
 
-    body: dict[str, Any] = {"requests": [
-        {"insertText": {"location": _first_tab_location(meta, 1), "text": text}}]}
+    first_tab_id = meta.get("first_tab_id")
+    body: dict[str, Any] = {"requests": prepend_requests(first_tab_id, text, suggest=suggest)}
     if suggest:
         body["writeControl"] = suggest_write_control()
     response = client.post_json(f"{_DOCS_API}/{file_id}:batchUpdate", json_body=body)
@@ -386,7 +380,8 @@ def _prepend(file_id: str, text: str, suggest: bool = False) -> DoResult:
     if suggest:
         cues.update(_suggest_cues(response, "prepend"))
     if warning := _multi_tab_insert_warning(meta, "prepend"):
-        cues["warnings"] = [warning]
+        cues.setdefault("warnings", []).append(warning)
+    warn_if_markdown(cues, text, "prepend")
     return DoResult(
         file_id=file_id,
         title=meta["title"],
@@ -415,7 +410,8 @@ def _append(file_id: str, text: str, suggest: bool = False) -> DoResult:
     if suggest:
         cues.update(_suggest_cues(response, "append"))
     if warning := _multi_tab_insert_warning(meta, "append"):
-        cues["warnings"] = [warning]
+        cues.setdefault("warnings", []).append(warning)
+    warn_if_markdown(cues, text, "append")
     return DoResult(
         file_id=file_id,
         title=meta["title"],
@@ -445,6 +441,8 @@ def _replace_text(file_id: str, find: str, replace: str, suggest: bool = False) 
     # Extract replacement count from response
     replies = result.get("replies", [{}])
     occurrences = replies[0].get("replaceAllText", {}).get("occurrencesChanged", 0) if replies else 0
+    if not suggest and occurrences > 0 and "\n" in replace:
+        clear_trailing_list_bullets(client, file_id, replace)
 
     cues: dict[str, Any] = {
         "find": find,

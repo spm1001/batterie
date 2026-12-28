@@ -17,6 +17,7 @@ from adapters.calendar_list import list_all_events
 from adapters.people import (
     SENDER_KEYS, attach_profiles, expand_profile, placement_gap, search_people,
 )
+from cues_util import current_user_email
 from models import (
     ActivitySearchResult,
     CalendarEvent,
@@ -34,7 +35,8 @@ from validation import (
     validate_drive_id,
 )
 from token_store import ambient_mode, override_path
-from tools.search_drive_cues import drive_incomplete_cue, name_semantics_cue
+from tools.event_seen import remember_description
+from tools.search_drive_cues import drive_incomplete_cue, drive_truncated_cue, mail_syntax_cue, name_semantics_cue
 from tools.search_chat import collect_chat_results, run_chat_search
 # Re-exported for callers and tests that have always imported these from here;
 # they moved to a sibling for the module-size ceiling (mise-jefaki).
@@ -55,6 +57,8 @@ from tools.search_calendar import (
     calendar_truncated_cue,
     calendar_window_cue,
     format_calendar_result,
+    own_clock,
+    show_in_zone,
     window_timezone,
 )
 from workspace.manager import write_search_results
@@ -95,52 +99,13 @@ def do_search(
     time_max: str | None = None,
     calendar_id: str | None = None,
     properties: dict[str, str] | None = None,  # {k: v} private-property filter — calendar_property_filter
+    cursor: str | None = None,  # Drive pagination cursor from previous cues.next_cursor (mise-gajicu)
 ) -> SearchResult:
-    """
-    Search across Drive, Gmail, Activity, and Calendar.
+    """Search across Drive, Gmail, Activity, Calendar, People, and Chat.
 
-    Deposits results to .mise/ and returns path + summary.
-    Follows filesystem-first pattern for token efficiency.
-
-    When both 'drive' and 'calendar' are in sources, Drive results are
-    enriched with meeting context from matching calendar event attachments.
-
-    Args:
-        query: Search terms. Applied to drive, gmail, AND calendar (free-text
-            match on event summary/description/attendees). Not used for
-            activity, which returns recent comment events regardless.
-            Optional when type or folder_id is set.
-        sources: List of sources to search (default: ['drive', 'gmail'],
-            or ['drive'] in guest mode where the token has no Gmail scope).
-            Valid sources: 'drive', 'gmail', 'activity', 'calendar', 'people', 'chat'.
-            'people' searches the Workspace staff directory — bare words match
-            name and email, `orgDepartment:X` scopes by team; a single hit is
-            expanded with the manager and direct reports resolved to names.
-        max_results: Maximum results per source
-        base_path: Base directory for deposits (defaults to cwd)
-        folder_id: Optional Drive folder ID to scope results to immediate children only.
-            Non-recursive — only files directly inside this folder are returned.
-            Implies sources=['drive'] when provided.
-        type: Optional Drive file type filter. Friendly names: folder, doc, spreadsheet,
-            sheet, slides, presentation, pdf, image, video, form. Applies to Drive only.
-        raw_query: Drive query language, passed through unescaped — the power path.
-            Mutually exclusive with `query`. Gets Drive's `or`, `not`,
-            `name contains`, date and owner operators, none of which the single
-            fullText clause `query` builds can express. `trashed = false` is still
-            ANDed on (every mise surface excludes trash; a raw query silently
-            resurrecting deleted files would be a worse surprise than not being
-            able to search them), and `type`/`folder_id` still compose.
-        time_min: Calendar window start — ISO date or datetime. Overrides the
-            default 7-days-back bound; any historical range works (mise-riduka).
-            Requires 'calendar' in sources.
-        time_max: Calendar window end — ISO date or datetime. A bare date runs
-            to the END of that day. Overrides the default 7-days-forward bound.
-        calendar_id: Whose calendar the calendar source reads — a colleague's
-            email (mise-wavotu). Forces sources=['calendar']. Detail is gated
-            by THEIR sharing; a free/busy-only refusal is cued honestly.
-
-    Returns:
-        SearchResult with path to deposited file and result counts
+    Deposits results to .mise/ and returns path + summary. When both 'drive' and
+    'calendar' are in sources, Drive results are enriched with meeting context.
+    See mise://docs/search for per-source query grammar and cursor pagination.
     """
     if sources is None:
         # Guest mode (MISE_TOKEN_PATH set): the caller-owned credential has no
@@ -170,6 +135,7 @@ def do_search(
     # calendar out from under it.
     window_min = window_max = None
     tz_cue: str | None = None
+    tz = None  # the user's own zone; None leaves times as Google sends them
     if time_min or time_max:
         window_min, window_max = parse_time_window(time_min, time_max)
         if "calendar" not in sources:
@@ -201,13 +167,14 @@ def do_search(
     if folder_id is not None:
         validate_drive_id(folder_id, "folder_id")
 
-    # folder_id and raw_query both scope to Drive only — the other sources have no
-    # folder concept and don't speak Drive's query language. For raw_query the
-    # scoping is load-bearing rather than tidy: `query` is usually empty alongside
-    # it, and an empty Gmail query is not a no-op, it matches the whole mailbox.
+    # folder_id, raw_query, and cursor all scope to Drive only.
+    if cursor is not None and "drive" not in sources:
+        raise ValueError("cursor= paginates Drive searches only — include 'drive' in sources")
     excluded_sources: list[str] = []
-    drive_only_reason = "folder_id" if folder_id is not None else "raw_query"
-    if folder_id is not None or raw_query:
+    drive_only_reason = (
+        "folder_id" if folder_id is not None else ("raw_query" if raw_query else "cursor")
+    )
+    if folder_id is not None or raw_query or cursor:
         excluded_sources = [s for s in sources if s != "drive"]
         sources = [s for s in sources if s == "drive"]
 
@@ -255,17 +222,19 @@ def do_search(
         result.cues["type_note"] = f"type='{type}' applies to Drive only — Drive not in sources, filter ignored"
 
     def _run_drive() -> DriveSearchResults:
-        parts = ["trashed = false"]
+        parts: list[str] = []
+        raw_has_trashed = bool(raw_query and "trashed" in raw_query.lower())
+        if not raw_has_trashed:
+            parts.append("trashed = false")
         if raw_query and raw_query.strip():
-            # Unescaped by design — the caller owns the syntax, exactly as Gmail's
-            # `q` already works. Parenthesised so a top-level `or` inside it can't
-            # rebind against the clauses we AND on.
             parts.append(f"({raw_query.strip()})")
         elif query.strip():
             parts.append(f"fullText contains '{escape_drive_query(query)}'")
         if type_clause:
             parts.append(type_clause)
-        return search_files(" and ".join(parts), max_results=max_results, folder_id=folder_id)
+        return search_files(
+            " and ".join(parts), max_results=max_results, folder_id=folder_id, page_token=cursor
+        )
 
     def _run_gmail() -> GmailSearchResults:
         sanitized_query = sanitize_gmail_query(query)
@@ -322,15 +291,17 @@ def do_search(
             drive_search = futures["drive"].result()
             result.drive_results = [format_drive_result(r) for r in drive_search.results]
             if drive_search.truncated:
-                result.cues["drive_truncated"] = (
-                    f"Results capped at {len(drive_search.results)} — MORE MATCHED. "
-                    "This is a ceiling, not a population: do not read an absence here "
-                    "as proof a file doesn't exist. Narrow the query or raise max_results."
+                result.cues["drive_truncated"] = drive_truncated_cue(
+                    len(drive_search.results), drive_search.next_page_token
                 )
+            if drive_search.next_page_token:
+                result.cues["next_cursor"] = drive_search.next_page_token
             if drive_search.incomplete:
                 # Google's own abandonment flag, distinct from drive_truncated
                 # (ours). Cue text + rationale: tools/search_drive_cues.py.
                 result.cues["drive_incomplete"] = drive_incomplete_cue()
+            if not raw_query and (mail := mail_syntax_cue(query)):
+                result.cues["drive_mail_syntax"] = mail
             if not result.drive_results and raw_query:
                 # A zero on a punctuated name term reads as absence and often
                 # is not — teach Drive's whole-token matching at the moment
@@ -399,7 +370,15 @@ def do_search(
         try:
             calendar_search = futures["calendar"].result()
             calendar_events = calendar_search.events
-            result.calendar_results = [format_calendar_result(e, bool(property_filter)) for e in calendar_events]
+            clock = None if tz_cue else tz
+            # Your main calendar already comes on your clock, so only others are worth a lookup.
+            if not tz_cue and clock is None and any((e.calendar or calendar_id or "primary") != "primary" for e in calendar_events):
+                clock = own_clock()
+            for event in calendar_events:
+                show_in_zone(event, clock)
+                if (event.calendar or calendar_id or "primary") == "primary":  # the only one edits reach
+                    remember_description(event.event_id, event.description)
+            result.calendar_results = [format_calendar_result(e, bool(property_filter), current_user_email()) for e in calendar_events]
             if calendar_id:
                 result.cues["calendar_id"] = (
                     f"reading {calendar_id}'s calendar — detail is gated by "

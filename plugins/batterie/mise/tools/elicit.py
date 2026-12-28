@@ -65,6 +65,9 @@ UNAVAILABLE = "unavailable"    # the question could not be prepared (a Google re
 # the body would see "no dialog". It must stop instead (mise-pukiri, round-2
 # essayeur: update_event wrote after a decline that way).
 ORPHANED = "orphaned"
+# Same as ORPHANED, but the round-2 gate failed to re-read Google rather than
+# seeing the state change — say the real cause (mise-en-space-hefari).
+ORPHANED_UNAVAILABLE = "orphaned_unavailable"
 # The message still carries a control or bidi character: a renderer built it
 # without dialog_lines. A backstop — the three renderers never reach it.
 UNSAFE = "unsafe"
@@ -275,6 +278,12 @@ _SKIP_CUES = {
         "the preview below is the current state, so the confirm= round-trip "
         "applies: show it to the user and call again with confirm=True on their yes."
     ),
+    ORPHANED_UNAVAILABLE: (
+        "elicitation: an answer came back for a question this call could not "
+        "re-prepare (a Google read failed). Nothing was written; the preview "
+        "below is the current state, so the confirm= round-trip applies: show "
+        "it to the user and call again with confirm=True on their yes."
+    ),
 }
 
 
@@ -330,7 +339,7 @@ def settle_gate(
     the current preview's message is the one the dialog carried. An answer
     to a question this round no longer asks (ORPHANED) never writes either.
     """
-    if question is not None and question.skipped == ORPHANED:
+    if question is not None and question.skipped in (ORPHANED, ORPHANED_UNAVAILABLE):
         return skipped_preview(preview(), question), None
     verdict = dialog_verdict(answer)
     if verdict is None:

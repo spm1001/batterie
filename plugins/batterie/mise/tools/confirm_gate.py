@@ -32,6 +32,7 @@ server cannot tell a human's cancel from an auto-cancel, and the confirm=
 round-trip stays the fallback everywhere a dialog does not decide.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -43,6 +44,7 @@ from token_store import CredentialsUnavailable
 from tools.create_event import create_event_confirm_message
 from tools.elicit import (
     ORPHANED,
+    ORPHANED_UNAVAILABLE,
     TOO_LONG,
     UNAVAILABLE,
     UNSAFE,
@@ -52,11 +54,23 @@ from tools.elicit import (
     dialog_safe,
     fits_dialog,
 )
+from tools.remote import REMOTE_ALLOWED_OPS
 from tools.share import share_confirm_message
+from tools.unshare import unshare_confirm_message
 from tools.sheet_delete import sheet_delete_confirm_message
 from tools.update_event import update_event_confirm_message
 
-CONFIRM_GATED_OPS = frozenset({"share", "create_event", "update_event", "trash"})
+CONFIRM_GATED_OPS = frozenset({"share", "unshare", "create_event", "update_event", "trash"})
+
+# server.py owns _REMOTE_MODE and registers a live reader here so tools/ never
+# imports server (layer boundary) while following monkeypatches in tests.
+_is_remote: Callable[[], bool] = lambda: False
+
+
+def set_remote_mode_reader(reader: Callable[[], bool]) -> None:
+    """Register a callable returning server._REMOTE_MODE."""
+    global _is_remote
+    _is_remote = reader
 
 
 @dataclass(frozen=True)
@@ -68,30 +82,72 @@ class GateResult:
 
 
 def gate_question(
-    operation: str, ctx: Context, file_id: Any = None, to: Any = None,
-    role: str | None = None, confirm: bool = False, title: Any = None,
-    content: str | None = None, time_min: Any = None, time_max: Any = None,
-    attendees: list[str] | str | None = None, location: str | None = None,
-    meet: bool | None = None, recurrence: str | list[str] | None = None,
-    include: list[str] | None = None, send_updates: str | None = None,
+    operation: str, ctx: Context,
+    content: str | None = None, title: Any = None, doc_type: str = "doc",
+    folder_id: str | None = None, page_setup: str | None = None,
+    file_id: Any = None, destination_folder_id: str | None = None,
+    source: str | None = None, base_path: str | None = None,
+    file_path: str | None = None, find: str | None = None,
+    to: Any = None, subject: str | None = None, cc: str | None = None,
+    include: list[str] | None = None, reply_all: bool = False,
+    role: str | None = None, expires: str | None = None, confirm: bool = False,
+    label: str | None = None, remove: bool = False,
+    comment_id: str | None = None, action: str | None = None,
+    force: bool = False, restore_comment: bool = True, supersede: bool = False,
+    range: str | None = None,  # noqa: A002 — bound by name from do()'s own param
+    tab: str | None = None, anchor: str | None = None,
+    suggest: bool = False, quote: str | None = None,
+    attendees: list[str] | str | None = None,
+    time_min: Any = None, time_max: Any = None,
+    location: str | None = None, meet: bool | None = None,
+    recurrence: str | list[str] | None = None,
+    send_updates: str | None = None, duration: int | None = None,
     properties: dict[str, str] | None = None, color: str | None = None,
     visibility: str | None = None, transparency: str | None = None,
     optional_attendees: list[str] | str | None = None,
-    range: str | None = None,  # noqa: A002 — bound by name from do()'s own param
+    count: int | None = None, guests_can_modify: bool | None = None,
 ) -> GateQuestion:
     """Resolver: the confirmation question for this call, or why there is none.
 
-    Parameters are bound by name from the tool's own arguments. A missing
-    token and Google errors mean no dialog (UNAVAILABLE) — named here, so the
-    body then reports them with their teaching text, or falls back with a cue
-    saying why, instead of the resolver failing the whole call opaquely.
-    Anything else propagates.
+    Parameters are bound by name from the tool's own arguments — declared
+    explicitly (all 46 wire params, pinned against DO_PARAM_DEFAULTS) so mcp's
+    signature/type-hint inspection sees every param and pre-dispatch refusals
+    run before any API read or dialog (mise-en-space-kelira).
     """
     if confirm or operation not in CONFIRM_GATED_OPS or not client_supports_elicitation(ctx):
         return GateQuestion()
+    if _is_remote() and operation not in REMOTE_ALLOWED_OPS:
+        return GateQuestion()
+    from tools.dispatch import pre_dispatch_refusal
+    params = {
+        "content": content, "title": title, "doc_type": doc_type,
+        "folder_id": folder_id, "page_setup": page_setup,
+        "file_id": file_id, "destination_folder_id": destination_folder_id,
+        "source": source, "base_path": base_path,
+        "file_path": file_path, "find": find,
+        "to": to, "subject": subject, "cc": cc,
+        "include": include, "reply_all": reply_all,
+        "role": role, "expires": expires, "confirm": confirm,
+        "label": label, "remove": remove,
+        "comment_id": comment_id, "action": action,
+        "force": force, "restore_comment": restore_comment, "supersede": supersede,
+        "range": range, "tab": tab, "anchor": anchor,
+        "suggest": suggest, "quote": quote,
+        "attendees": attendees, "time_min": time_min, "time_max": time_max,
+        "location": location, "meet": meet, "recurrence": recurrence,
+        "send_updates": send_updates, "duration": duration,
+        "properties": properties, "color": color,
+        "visibility": visibility, "transparency": transparency,
+        "optional_attendees": optional_attendees, "count": count,
+        "guests_can_modify": guests_can_modify,
+    }
+    if pre_dispatch_refusal(operation, params) is not None:
+        return GateQuestion()
     try:
         if operation == "share":
-            message = share_confirm_message(file_id=file_id, to=to, role=role)
+            message = share_confirm_message(file_id=file_id, to=to, role=role, expires=expires)
+        elif operation == "unshare":
+            message = unshare_confirm_message(file_id=file_id, to=to)
         elif operation == "trash":
             message = (sheet_delete_confirm_message(file_id, range, record=not ctx.input_responses)
                        if range is not None else None)
@@ -102,6 +158,7 @@ def gate_question(
                 recurrence=recurrence, include=include, send_updates=send_updates,
                 properties=properties, color=color, visibility=visibility,
                 transparency=transparency, optional_attendees=optional_attendees,
+                content=content, guests_can_modify=guests_can_modify,
             )
         else:
             message = update_event_confirm_message(
@@ -110,7 +167,8 @@ def gate_question(
                 recurrence=recurrence, include=include, meet=meet,
                 send_updates=send_updates, properties=properties, color=color,
                 visibility=visibility, transparency=transparency,
-                optional_attendees=optional_attendees,
+                optional_attendees=optional_attendees, guests_can_modify=guests_can_modify,
+                supersede=supersede,
             )
     except (MiseError, CredentialsUnavailable):  # a Google read failed, or no usable token
         question = GateQuestion(skipped=UNAVAILABLE)
@@ -128,7 +186,8 @@ def gate_question(
     # the body would see "no dialog" — so say it was orphaned, and the body
     # stops. do()'s only elicitation is confirm_ask, so any response is ours.
     if not question.ask and ctx.input_responses:
-        return GateQuestion(message=question.message, skipped=ORPHANED)
+        skipped = ORPHANED_UNAVAILABLE if question.skipped == UNAVAILABLE else ORPHANED
+        return GateQuestion(message=question.message, skipped=skipped)
     return question
 
 

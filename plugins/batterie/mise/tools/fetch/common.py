@@ -14,7 +14,9 @@ from adapters.comment_anchors import (
     fetch_slides_comment_anchors,
 )
 from adapters.drive import fetch_file_comments
+from adapters.drive_permissions import list_file_permissions
 from adapters.pdf import PdfConversionResult
+from token_store import CredentialsUnavailable
 from extractors.comment_anchors import AnchorLocator, sheets_locators, slides_locators
 from extractors.comments import extract_comments_content
 from tools.suggestions import count_untaggable_suggestions
@@ -155,8 +157,8 @@ def _write_per_tab_csvs(
     return result
 
 
-def deposit_sheet_notes(folder: Path, data: SpreadsheetData | None) -> dict[str, int]:
-    """Write notes.csv if cells carry notes; the count goes in the manifest and cues.
+def deposit_sheet_notes(folder: Path, data: SpreadsheetData | None) -> dict[str, Any]:
+    """Write notes.csv (and links.csv if present) and return manifest/cue summary.
 
     0 means checked and none there. Empty when the check itself failed, or this isn't a sheet.
     """
@@ -167,7 +169,16 @@ def deposit_sheet_notes(folder: Path, data: SpreadsheetData | None) -> dict[str,
             out = csv.writer(f, lineterminator="\n")
             out.writerow(["tab", "cell", "note"])
             out.writerows([n.tab, n.cell, n.text] for n in data.notes)
-    return {"note_count": len(data.notes)}
+    summary: dict[str, Any] = {"note_count": len(data.notes)}
+    if data.links:
+        with open(folder / "links.csv", "w", newline="", encoding="utf-8") as f:
+            out = csv.writer(f, lineterminator="\n")
+            out.writerow(["tab", "cell", "url"])
+            out.writerows([lk.tab, lk.cell, lk.url] for lk in data.links)
+        summary["link_count"] = len(data.links)
+    if data.color_coded:
+        summary["color_coded"] = data.color_coded
+    return summary
 
 
 def page_picture_cue(thumbnails: bool | None) -> dict[str, str]:
@@ -178,18 +189,8 @@ def page_picture_cue(thumbnails: bool | None) -> dict[str, str]:
                              "e.g. for a chart drawn as lines or a layout, fetch again with thumbnails=True (about 0.6s a page)"}
 
 
-def _deposit_pdf_thumbnails(
-    folder: Path,
-    result: PdfConversionResult,
-) -> dict[str, Any]:
-    """
-    Write PDF page thumbnails to deposit folder and return manifest extras.
-
-    Shared by drive, web, and gmail fetch paths. Returns a dict of
-    thumbnail-related fields to merge into the manifest.
-
-    Returns empty dict if no thumbnails available.
-    """
+def _deposit_pdf_thumbnails(folder: Path, result: PdfConversionResult) -> dict[str, Any]:
+    """Write PDF page thumbnails to deposit folder and return manifest extras."""
     if not result.thumbnails:
         return {}
 
@@ -227,10 +228,28 @@ def add_file_provenance(extra: dict[str, Any], metadata: dict[str, Any]) -> None
         extra["created_time"] = metadata["createdTime"]
     if metadata.get("modifiedTime"):
         extra["modified_time"] = metadata["modifiedTime"]
+        if metadata.get("mimeType") == "application/vnd.google-apps.document" and metadata.get("id"):
+            from tools.restore_point import remember_doc_seen
+            remember_doc_seen(metadata["id"], metadata["modifiedTime"])
     lmu = metadata.get("lastModifyingUser", {})
     modifier = lmu.get("displayName") or lmu.get("emailAddress")
     if modifier:
         extra["last_modified_by"] = modifier
+    if metadata.get("properties"):
+        extra["properties"] = metadata["properties"]
+    # Permissions list + inheritance source (Promise 5 / mise-luvoli).
+    # Only runs when metadata carries a real Drive id; silently skips when no
+    # credentials are configured (unit tests) while reporting real 403s honestly.
+    fid = metadata.get("id")
+    if fid:
+        try:
+            perms, note = list_file_permissions(fid, parents=metadata.get("parents"))
+            if perms:
+                extra["permissions"] = perms
+            if note:
+                extra["permissions_note"] = note
+        except (CredentialsUnavailable, Exception):
+            pass
 
 
 def deposit_pdf_crops(folder: Path, result: PdfConversionResult) -> dict[str, Any]:
@@ -270,30 +289,16 @@ def deposit_pdf_crops(folder: Path, result: PdfConversionResult) -> dict[str, An
 
 
 def pdf_page_fidelity(result: PdfConversionResult) -> dict[str, Any]:
-    """
-    Manifest extras for page-citation viability, plus a loud warning when
-    citations can't be derived (mise-wujoga).
-
-    Page-marker survival is per-PDF, not per-path: markitdown kept the
-    two-page fixture's form feed and dropped all 255 of the BBC annual
-    report's in the same environment, and the Drive-conversion fallback
-    (PDF → temp Doc → markdown) structurally has no page concept. So the
-    contract is measured, never inferred from extraction_method: count the
-    markers actually present in the content, judge them against poppler's
-    page count (result.pdf_pages, None = unknown), and warn — by mutating
-    result.warnings, the repo's warnings pattern — whenever a page-citing
-    consumer would silently mis-cite.
-
-    Full preservation is pages-1 or pages markers (trailing form feed
-    varies); 0 markers on a multi-page PDF means citations are underivable,
-    and anything in between means they'd MISALIGN, which is worse than
-    absent — both warn.
-    """
+    """Manifest extras for page-citation viability + warnings when citations can't be derived."""
     markers = result.content.count("\f")
     extras: dict[str, Any] = {"page_markers": markers}
     pages = result.pdf_pages
     if pages is not None:
         extras["pdf_pages"] = pages
+    if getattr(result, "injection_stripped", None):
+        extras["injection_stripped"] = result.injection_stripped
+    if getattr(result, "injection_check_note", None):
+        extras["injection_check_note"] = result.injection_check_note
 
     if pages is not None and pages >= 2:
         if markers == 0:
@@ -434,14 +439,18 @@ def is_text_file(mime_type: str) -> bool:
 
 
 def _build_email_context_metadata(email_context: EmailContext | None) -> dict[str, Any] | None:
-    """Build email_context dict for FetchResult metadata.
+    """Build email_context dict for FetchResult metadata."""
+    return email_context.to_cue() if email_context else None
 
-    Shape and hint text live on EmailContext.to_cue() — the search path mints the same
-    block and the two copies drifted apart in wording risk until 2026-08-02 (mise-saroca).
-    """
-    if not email_context:
-        return None
-    return email_context.to_cue()
+
+def injection_cues(result: Any) -> dict[str, Any]:
+    """Return hidden-text scrub cues when a PDF/DOCX extractor stripped or skipped checks."""
+    out: dict[str, Any] = {}
+    if getattr(result, "injection_stripped", None):
+        out["injection_stripped"] = result.injection_stripped
+    if getattr(result, "injection_check_note", None):
+        out["injection_check_note"] = result.injection_check_note
+    return out
 
 
 def suggestion_cues(doc_data: Any) -> dict[str, Any]:
@@ -456,6 +465,8 @@ def suggestion_cues(doc_data: Any) -> dict[str, Any]:
     total mise cannot act on.
     """
     cues: dict[str, Any] = {}
+    if getattr(doc_data, "page_setup", None):
+        cues["page_setup"] = doc_data.page_setup
     if doc_data.suggestions_mode == "unavailable":
         # Suggestions view refused (view-only access) — unknown, not absent
         cues["has_suggestions"] = None

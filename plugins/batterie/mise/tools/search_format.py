@@ -32,6 +32,8 @@ def format_drive_result(result: DriveSearchResult) -> dict[str, Any]:
     # Add email context for exfil'd files (cross-source linkage)
     if result.email_context:
         output["email_context"] = result.email_context.to_cue()
+    if result.properties:
+        output["properties"] = result.properties
 
     return output
 

@@ -15,10 +15,10 @@ from urllib.parse import quote
 
 import orjson
 
-from models import SpreadsheetData, SheetNote, SheetTab, ChartData, CellValue, ErrorKind, MiseError
+from models import SpreadsheetData, SheetLink, SheetNote, SheetTab, ChartData, CellValue, ErrorKind, MiseError
 from retry import with_retry
 from adapters.http_client import get_sync_client
-from adapters.sheet_notes import fetch_notes
+from adapters.sheet_notes import fetch_sheet_annotations
 from adapters.charts import get_charts_from_spreadsheet, render_charts_as_pngs
 
 
@@ -241,9 +241,21 @@ def fetch_spreadsheet(
 
     # Extra to the values, so a failure here must not lose the sheet
     notes: list[SheetNote] | None = []
+    links: list[SheetLink] = []
+    color_coded: dict[str, Any] = {}
     if grid_sheets:
         try:
-            notes = fetch_notes(client, spreadsheet_id, [name for name, _ in grid_sheets])
+            ann = fetch_sheet_annotations(client, spreadsheet_id, [name for name, _ in grid_sheets])
+            notes, links, color_coded = ann.notes, ann.links, ann.color_coded
+            if color_coded:
+                summary = ", ".join(
+                    f"{t}: {info['coloured_cells']} coloured cell(s)"
+                    for t, info in color_coded.items()
+                )
+                warnings.append(
+                    f"Cell background colour coding detected ({summary}) — plain CSV drops "
+                    "fill colours; check cues.color_coded or the Sheet UI if colour carries status meaning."
+                )
         except Exception as e:
             notes = None
             warnings.append(f"Could not check for notes on cells: {e}")
@@ -277,6 +289,8 @@ def fetch_spreadsheet(
         formula_count=formula_count,
         merged_cell_count=merged_cell_count,
         notes=notes,
+        links=links,
+        color_coded=color_coded,
     )
     result.warnings.extend(warnings)
     return result

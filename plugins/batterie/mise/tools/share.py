@@ -33,6 +33,8 @@ from mcp.server.elicitation import ElicitationResult
 
 from tools.elicit import (
     DIALOG_MAX_COLS,
+    ORPHANED,
+    ORPHANED_UNAVAILABLE,
     ConfirmAnswer,
     ConfirmVerdict,
     GateQuestion,
@@ -43,6 +45,11 @@ from tools.elicit import (
     unaccepted_preview,
 )
 
+from adapters.drive_permissions import (
+    list_file_permissions,
+    normalize_expiration_time,
+    update_file_permission,
+)
 from adapters.http_client import get_sync_client
 from models import DoResult, MiseError
 from retry import with_retry
@@ -55,13 +62,9 @@ _DRIVE_API = "https://www.googleapis.com/drive/v3/files"
 
 
 def _parse_share_inputs(
-    file_id: Any, to: Any, role: str | None,
-) -> tuple[str, list[str], str] | dict[str, Any]:
-    """Validate share's inputs once, for the body and the confirm resolver.
-
-    Returns (file_id, emails, role) — file_id narrowed to str — or the error
-    dict do_share would return.
-    """
+    file_id: Any, to: Any, role: str | None, expires: str | None = None,
+) -> tuple[str, list[str], str, str | None] | dict[str, Any]:
+    """Validate share's inputs once, for the body and the confirm resolver."""
     if not file_id or not to:
         missing = []
         if not file_id:
@@ -82,12 +85,22 @@ def _parse_share_inputs(
         return {"error": True, "kind": "invalid_input",
                 "message": "No valid email addresses in 'to'"}
 
+    norm_expires: str | None = None
+    if expires is not None:
+        if any(e.lower() in ("anyone", "domain") or e.lower().startswith("domain:") for e in emails):
+            return {"error": True, "kind": "invalid_input",
+                    "message": "Google Drive supports expirationTime on user/group shares only — not 'anyone' or 'domain'."}
+        try:
+            norm_expires = normalize_expiration_time(expires)
+        except ValueError as e:
+            return {"error": True, "kind": "invalid_input", "message": str(e)}
+
     try:
         validate_drive_id(file_id, "file_id")
     except ValueError as e:
         return {"error": True, "kind": "invalid_input", "message": str(e)}
 
-    return file_id, emails, effective_role
+    return file_id, emails, effective_role, norm_expires
 
 
 def do_share(
@@ -95,97 +108,72 @@ def do_share(
     to: str | None = None,
     role: str | None = None,
     confirm: bool = False,
+    expires: str | None = None,
     answer: ElicitationResult[ConfirmAnswer] | None = None,
     question: GateQuestion | None = None,
     **_kwargs: Any,
 ) -> DoResult | dict[str, Any]:
     """
-    Share a file with one or more people via email.
+    Share a file with one or more people via email (grant, role change, or timed grant).
 
     Two-step operation: call once without confirm to preview,
     then again with confirm=True to execute.
-
-    Args:
-        file_id: The file to share
-        to: Email address(es), comma-separated for multiple
-        role: Permission role — reader (default), writer, or commenter
-        confirm: Must be True to actually share. Without it, returns preview.
-        answer: The outcome of the client-rendered confirmation dialog
-            (tools/confirm_gate.py), or None when no dialog was asked — then
-            confirm= is the gate, exactly as before.
-        question: What the gate asked, or why it did not; a capable client
-            not asked because the preview would not fit gets a cue saying so.
-
-    Returns:
-        Preview dict (confirm=False), DoResult (confirm=True), or error dict
     """
-    parsed = _parse_share_inputs(file_id, to, role)
+    parsed = _parse_share_inputs(file_id, to, role, expires=expires)
     if isinstance(parsed, dict):
         return parsed
-    file_id, emails, effective_role = parsed
+    file_id, emails, effective_role, norm_expires = parsed
 
-    verdict = dialog_verdict(answer)
+    orphaned = question is not None and question.skipped in (ORPHANED, ORPHANED_UNAVAILABLE)
+    verdict = None if orphaned else dialog_verdict(answer)
     try:
         if confirm or verdict is None:
-            result = _share_file(file_id, emails, effective_role, confirm)
+            result = _share_file(file_id, emails, effective_role, confirm, expires=norm_expires)
             if not confirm and isinstance(result, dict):
                 result = skipped_preview(result, question)
             return result
-        return _share_after_dialog(file_id, emails, effective_role, verdict)
+        return _share_after_dialog(file_id, emails, effective_role, verdict, expires=norm_expires)
     except MiseError as e:
         return {"error": True, "kind": e.kind.value, "message": e.message}
 
 
 def _share_after_dialog(
     file_id: str, emails: list[str], role: str, verdict: ConfirmVerdict,
+    *, expires: str | None = None,
 ) -> DoResult | dict[str, Any]:
-    """Act on the client-rendered dialog's answer; share only on an accepted yes.
-
-    The dialog carried exactly the preview text the confirm= path returns
-    (share_confirm_message builds it from the same _share_file preview), so
-    the human's yes covers the same facts either way. Anything but an accept
-    returns that same preview with a confirm_gate cue (tools/elicit.py).
-    """
+    """Act on the client-rendered dialog's answer; share only on an accepted yes."""
     action, detail = verdict
     if action == "accept":
-        result = _share_file(file_id, emails, role, True)
+        result = _share_file(file_id, emails, role, True, expires=expires)
         if isinstance(result, DoResult):
             result.cues["confirm_gate"] = accepted_cue(detail, "shared")
         return result
-    preview = _share_file(file_id, emails, role, False)
+    preview = _share_file(file_id, emails, role, False, expires=expires)
     if not isinstance(preview, dict):  # confirm=False always previews; keeps mypy honest
         return preview
     return unaccepted_preview(preview, verdict, "Nothing was shared")
 
 
-def share_confirm_message(file_id: Any, to: Any, role: str | None) -> str | None:
-    """The dialog text for an unconfirmed share: the preview's own message.
-
-    Invalid inputs answer None — no dialog — so the body reports them
-    exactly as it does today. A Drive error raises: the confirm resolver
-    (tools/confirm_gate.py) turns it into "no dialog, and here is why".
-    """
+def share_confirm_message(
+    file_id: Any, to: Any, role: str | None, expires: str | None = None,
+) -> str | None:
+    """The dialog text for an unconfirmed share: the preview's own message."""
     if not isinstance(file_id, str) or not isinstance(to, str):
         return None
-    parsed = _parse_share_inputs(file_id, to, role)
+    parsed = _parse_share_inputs(file_id, to, role, expires=expires)
     if isinstance(parsed, dict):
         return None
-    file_id, emails, effective_role = parsed
-    preview = _share_file(file_id, emails, effective_role, False)
+    file_id, emails, effective_role, norm_expires = parsed
+    preview = _share_file(file_id, emails, effective_role, False, expires=norm_expires)
     return preview["message"] if isinstance(preview, dict) else None
 
 
-def share_preview_message(file_name: str, emails: list[str], role: str) -> str:
-    """The preview's words, which are also the dialog's: the file and role, then who gets it.
-
-    Recipients follow on lines of their own, packed at the dialog's width
-    (Sameer's option A, 2026-10-24). On one line with the title — the
-    layout until then — an address alone took a third of the 74 columns, and
-    1 of 21 real shares fitted the dialog, so share's dialog was off in
-    practice. Every recipient is always listed; a list too long for the
-    dialog makes the message too long, and the call takes the confirm= path.
-    """
-    lines = [f"Share '{file_name}' as {role} with:"]
+def share_preview_message(
+    file_name: str, emails: list[str], role: str, *, expires: str | None = None,
+) -> str:
+    """The preview's words, which are also the dialog's: the file and role, then who gets it."""
+    exp_part = f" until {expires}" if expires else ""
+    lines = [f"Share '{file_name}' as {role}{exp_part} with:"]
     current = ""
     for email in emails:
         joined = f"{current}, {email}" if current else email
@@ -198,53 +186,88 @@ def share_preview_message(file_name: str, emails: list[str], role: str) -> str:
     return dialog_lines(lines)
 
 
+def _existing_permissions_by_email(file_id: str, parents: list[str] | None) -> dict[str, dict[str, Any]]:
+    """Best-effort map of lowercase email -> existing permission for role-update/downgrade detection."""
+    try:
+        perms, _ = list_file_permissions(file_id, parents=parents, resolve_ancestors=False)
+    except Exception:
+        return {}
+    by_email: dict[str, dict[str, Any]] = {}
+    for p in perms:
+        em = (p.get("email") or "").lower()
+        if em and (em not in by_email or not p.get("inherited")):
+            by_email[em] = p
+    return by_email
+
+
+_ROLE_RANK = {"reader": 1, "commenter": 2, "writer": 3, "fileOrganizer": 4, "organizer": 5, "owner": 6}
+
+
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
 def _share_target(file_id: str) -> tuple[Any, dict[str, Any]]:
     """The client and the file's metadata; a missing login surfaces here as an auth error."""
     client = get_sync_client()
     meta: dict[str, Any] = client.get_json(
         f"{_DRIVE_API}/{file_id}",
-        params={"fields": "id,name,webViewLink", "supportsAllDrives": "true"},
+        params={"fields": "id,name,webViewLink,parents", "supportsAllDrives": "true"},
     )
     return client, meta
 
 
 def _share_file(
     file_id: str, emails: list[str], role: str, confirm: bool,
+    *, expires: str | None = None,
 ) -> DoResult | dict[str, Any]:
-    """Preview or execute share via permissions create.
-
-    Each recipient is retried alone. Retrying the whole list repeats the ones
-    who landed, and a non-Google address gets Google's email every time.
-    """
-    # Always fetch file metadata — needed for both preview and execute
+    """Preview or execute share via permissions create or update (for role changes/downgrades)."""
     client, file_meta = _share_target(file_id)
-
     file_name = file_meta.get("name", file_id)
+    existing = _existing_permissions_by_email(file_id, file_meta.get("parents"))
 
     if not confirm:
-        return {
+        preview_cues: dict[str, Any] = {
+            "confirm_required": (
+                "This is a preview. To execute, call again with confirm=True. "
+                "Show this to the user and get their approval first."
+            ),
+        }
+        changes: list[str] = []
+        for em in emails:
+            cur = existing.get(em.lower())
+            if cur and cur.get("inherited") and _ROLE_RANK.get(role, 0) < _ROLE_RANK.get(cur.get("role", ""), 0):
+                changes.append(
+                    f"{em} currently has inherited {cur['role']} access from a parent folder "
+                    f"— downgrading to {role} on this child file will not reduce inherited access."
+                )
+            elif cur and not cur.get("inherited") and cur.get("role") != role:
+                changes.append(f"{em}: role change {cur['role']} -> {role}")
+        if changes:
+            preview_cues["role_changes"] = changes
+        preview_dict: dict[str, Any] = {
             "preview": True,
             "operation": "share",
             "file_id": file_meta["id"],
             "title": file_name,
             "web_link": file_meta.get("webViewLink", ""),
-            "message": share_preview_message(file_name, emails, role),
+            "message": share_preview_message(file_name, emails, role, expires=expires),
             "shared_with": emails,
             "role": role,
-            "cues": with_identity({
-                "confirm_required": (
-                    "This is a preview. To execute, call again with confirm=True. "
-                    "Show this to the user and get their approval first."
-                ),
-            }),
+            "cues": with_identity(preview_cues),
         }
+        if expires:
+            preview_dict["expires"] = expires
+        return preview_dict
 
     shared_with: list[str] = []
+    updated: list[str] = []
     notified: list[str] = []
     for email in emails:
+        cur = existing.get(email.lower())
         try:
-            _create_permission(client, file_id, email, role, notified)
+            if cur and not cur.get("inherited") and cur.get("role") != "owner" and cur.get("id"):
+                update_file_permission(file_id, cur["id"], role=role, expiration_time=expires)
+                updated.append(f"{email} ({cur.get('role')} -> {role})")
+            else:
+                _create_permission(client, file_id, email, role, notified, expires=expires)
         except MiseError as e:
             if len(emails) == 1:
                 raise
@@ -252,10 +275,14 @@ def _share_file(
         shared_with.append(email)
 
     cues: dict[str, Any] = {
-        "action": f"Shared with {', '.join(shared_with)} as {role}",
+        "action": f"Shared with {', '.join(shared_with)} as {role}" + (f" until {expires}" if expires else ""),
         "shared_with": shared_with,
         "role": role,
     }
+    if expires:
+        cues["expires"] = expires
+    if updated:
+        cues["updated_permissions"] = updated
     if notified:
         cues["notified"] = notified
         cues["notification_note"] = (
@@ -296,9 +323,12 @@ def _stopped_part_way(
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=False)
 def _create_permission(
     client: Any, file_id: str, email: str, role: str, notified: list[str],
+    *, expires: str | None = None,
 ) -> None:
     """Create a single permission, falling back to notification for non-Google accounts."""
-    body = {"type": "user", "role": role, "emailAddress": email}
+    body: dict[str, Any] = {"type": "user", "role": role, "emailAddress": email}
+    if expires:
+        body["expirationTime"] = expires
     try:
         client.post_json(
             f"{_DRIVE_API}/{file_id}/permissions",

@@ -11,8 +11,10 @@ see oauth_config.py for the re-consent story.
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
-from adapters.calendar import _cap_events, _event_start_dt, list_events
+from adapters.calendar import _CALENDAR_API, _cap_events, _event_start_dt, list_events
+from adapters.credential_errors import credentials_as_auth
 from adapters.http_client import get_sync_client
 from models import CalendarEvent, CalendarSearchResult, ErrorKind, MiseError
 from retry import with_retry
@@ -142,6 +144,7 @@ def list_all_events(
             if event.event_id in seen:
                 continue
             seen.add(event.event_id)
+            event.calendar = "primary" if cal["primary"] else cal["summary"]
             events.append(event)
     events.sort(key=_event_start_dt)
     events, capped = _cap_events(events, max_results, explicit_window, now)
@@ -153,3 +156,27 @@ def list_all_events(
         calendars_failed=failed,
         calendar_list_error=list_error,
     )
+
+
+@with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
+@credentials_as_auth
+def get_calendar(calendar_id: str) -> dict[str, Any]:
+    """One calendar's own settings: timeZone and, on a person's main one, workingHours."""
+    return get_sync_client().get_json(
+        f"{_CALENDAR_API}/{quote(calendar_id, safe='')}", params={"fields": "timeZone,workingHours"},
+    )
+
+
+@with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
+@credentials_as_auth
+def list_series_exceptions(event: dict[str, Any]) -> list[dict[str, Any]]:
+    """The dates of a primary-calendar series that were edited or cancelled one at a
+    time. showDeleted is what brings back the cancelled ones."""
+    items: list[dict[str, Any]] = []
+    params = {"iCalUID": event["iCalUID"], "showDeleted": "true", "maxResults": 250}
+    while True:
+        page = get_sync_client().get_json(f"{_CALENDAR_API}/primary/events", params=params)
+        items += [i for i in page.get("items", []) if i.get("recurringEventId") == event["id"]]
+        if not page.get("nextPageToken"):
+            return sorted(items, key=lambda i: str(i.get("originalStartTime")))
+        params["pageToken"] = page["nextPageToken"]

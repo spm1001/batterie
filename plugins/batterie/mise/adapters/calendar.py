@@ -51,7 +51,7 @@ def _parse_attendee(data: dict[str, Any]) -> CalendarAttendee:
         display_name=data.get("displayName"),
         response_status=data.get("responseStatus", "needsAction"),
         is_self=data.get("self", False),
-        is_resource=data.get("resource", False),
+        is_resource=data.get("resource", False), optional=data.get("optional", False),
     )
 
 
@@ -76,6 +76,7 @@ def _parse_event(data: dict[str, Any]) -> CalendarEvent:
     # Start/end can be date (all-day) or dateTime (timed)
     start = data.get("start", {})
     end = data.get("end", {})
+    original = data.get("originalStartTime", {})
     start_time = start.get("dateTime") or start.get("date", "")
     end_time = end.get("dateTime") or end.get("date", "")
 
@@ -116,6 +117,10 @@ def _parse_event(data: dict[str, Any]) -> CalendarEvent:
         extended_properties=data.get("extendedProperties", {}).get("private", {}),
         transparency=data.get("transparency"),
         event_type=data.get("eventType"),
+        guests_can_modify=bool(data.get("guestsCanModify")), location=data.get("location"),
+        created=data.get("created"), updated=data.get("updated"), visibility=data.get("visibility"),
+        creator_email=data.get("creator", {}).get("email"), series_id=data.get("recurringEventId"),
+        time_zone=start.get("timeZone"), original_start=original.get("dateTime") or original.get("date"),
     )
 
 
@@ -270,10 +275,10 @@ def find_event_by_ical_uid(uid: str) -> dict[str, Any] | None:
 
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=True)
 @credentials_as_auth
-def get_event(event_id: str) -> dict[str, Any]:
-    """Fetch one raw event from the primary calendar by event id."""
+def get_event(event_id: str, calendar_id: str = "primary") -> dict[str, Any]:
+    """Fetch one raw event by event id, from the primary calendar unless told another."""
     client = get_sync_client()
-    return client.get_json(f"{_CALENDAR_API}/primary/events/{event_id}")
+    return client.get_json(f"{_CALENDAR_API}/{quote(calendar_id, safe='')}/events/{quote(event_id, safe='')}")
 
 
 @credentials_as_auth

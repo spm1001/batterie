@@ -34,7 +34,7 @@ PRESENTATION_FIELDS = (
     "title,"
     "locale,"
     "pageSize,"
-    "slides(objectId,pageElements,slideProperties(notesPage))"
+    "slides(objectId,pageElements,slideProperties(notesPage,isSkipped))"
 )
 
 
@@ -42,6 +42,7 @@ PRESENTATION_FIELDS = (
 def fetch_presentation(
     presentation_id: str,
     include_thumbnails: bool = False,
+    all_thumbnails: bool = False,
 ) -> PresentationData:
     """
     Fetch complete presentation data.
@@ -76,9 +77,12 @@ def fetch_presentation(
     # Parse into typed model
     data = parse_presentation(response)
 
-    # Fetch thumbnails selectively (only for slides that need them)
+    # Fetch thumbnails (selective by default, or every slide when all_thumbnails=True)
     if include_thumbnails and data.slides:
-        _fetch_thumbnails_selective(presentation_id, data)
+        if all_thumbnails:
+            _fetch_thumbnails_selective(presentation_id, data, all_slides=True)
+        else:
+            _fetch_thumbnails_selective(presentation_id, data)
 
     return data
 
@@ -86,24 +90,16 @@ def fetch_presentation(
 def _fetch_thumbnails_selective(
     presentation_id: str,
     data: PresentationData,
+    all_slides: bool = False,
 ) -> None:
     """
-    Fetch thumbnails selectively based on slide.needs_thumbnail.
-
-    Skips slides where:
-    - needs_thumbnail=False (stock photos, text-only)
-    - slide_id is missing
-
-    getThumbnail API calls run concurrently — httpx's connection pool is
-    thread-safe, so all threads share the singleton client (no per-thread
-    isolation needed unlike the old httplib2 pattern).
-    Image downloads are also parallelized.
+    Fetch thumbnails selectively based on slide.needs_thumbnail, or for every
+    slide when all_slides=True (thumbnails=True on fetch).
 
     Updates data.slides[i].thumbnail_bytes in place.
     """
-    # Collect slides that need thumbnails
     target_slides = [
-        s for s in data.slides if s.slide_id and s.needs_thumbnail
+        s for s in data.slides if s.slide_id and (all_slides or s.needs_thumbnail)
     ]
     if not target_slides:
         return

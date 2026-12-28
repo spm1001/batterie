@@ -41,7 +41,7 @@ I wanted something that had the best of all these ideas:
 |------|---------|-----------------|
 | `search` | Find files and emails across Drive and Gmail (plus activity, calendar, the staff directory and Google Chat) | Yes — results JSON |
 | `fetch` | Extract content to `.mise/` as markdown/CSV | Yes — content folder |
-| `do` | Act on Workspace — 25 operations: create, copy, move, rename, share, overwrite, prepend, append, replace_text, draft, reply_draft, archive, star, label, comment, comment_reply, suggest, trash, respond, create_event, update_event, delete_event, freebusy, format, setup_oauth | Varies |
+| `do` | Act on Workspace — 26 operations: create, copy, move, rename, share, unshare, overwrite, prepend, append, replace_text, draft, reply_draft, archive, star, label, comment, comment_reply, suggest, trash, respond, create_event, update_event, delete_event, freebusy, format, setup_oauth | Varies |
 
 ## CLI
 
@@ -199,7 +199,7 @@ Add to `~/.claude.json`:
 
 ### 4. Link the skill (recommended)
 
-The `skills/` directory contains a Claude skill that teaches Claude *how* to use mise effectively — Gmail operators, the exploration loop, comment checking patterns. The plugin system auto-discovers skills from `skills/*/SKILL.md`.
+The `skills/` directory contains a Claude skill that is one page on what an AI would otherwise get wrong without noticing; the tools' own descriptions and replies carry the rest. The plugin system auto-discovers skills from `skills/*/SKILL.md`.
 
 ```bash
 # For pi

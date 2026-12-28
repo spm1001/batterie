@@ -264,13 +264,16 @@ def sender_name(msg: dict[str, Any], names: dict[str, str] | None = None) -> str
     return f"{name} (app)" if sender.get("type") == "BOT" else name
 
 
-def _attachment_notes(msg: dict[str, Any]) -> list[str]:
+def _attachment_notes(msg: dict[str, Any], downloaded: dict[str, str] | None = None) -> list[str]:
     notes = []
     for att in msg.get("attachment") or []:
         label = att.get("contentName") or "attachment"
         drive_id = (att.get("driveDataRef") or {}).get("driveFileId")
+        res_name = (att.get("attachmentDataRef") or {}).get("resourceName")
         if drive_id:
             notes.append(f"{label} (Drive file — fetch('{drive_id}'))")
+        elif res_name and downloaded and res_name in downloaded:
+            notes.append(f"{label} ({att.get('contentType') or 'file'}, saved to {downloaded[res_name]})")
         else:
             notes.append(f"{label} ({att.get('contentType') or 'file'}, uploaded to Chat — not downloaded)")
     return notes
@@ -347,7 +350,8 @@ def snippet(text: str) -> str:
 
 
 def _render_message(msg: dict[str, Any], names: dict[str, str], *, reply: bool,
-                    target: str | None, unread: bool) -> str:
+                    target: str | None, unread: bool,
+                    downloaded: dict[str, str] | None = None) -> str:
     head = f"**{sender_name(msg, names)}** — {format_time(msg.get('createTime'))}"
     if msg.get("lastUpdateTime"):
         head += " (edited)"
@@ -358,7 +362,7 @@ def _render_message(msg: dict[str, Any], names: dict[str, str], *, reply: bool,
     body: list[str] = [message_body(msg)] if message_body(msg) else []
     if msg.get("quotedMessageMetadata"):
         body.insert(0, "_(quote-replies to an earlier message)_")
-    body += [f"[attachment: {a}]" for a in _attachment_notes(msg)]
+    body += [f"[attachment: {a}]" for a in _attachment_notes(msg, downloaded=downloaded)]
     reactions = [
         f"{(r.get('emoji') or {}).get('unicode', '?')} {r.get('reactionCount', 0)}"
         for r in msg.get("emojiReactionSummaries") or []
@@ -381,6 +385,7 @@ def render_conversation(
     thread: str | None = None,
     target: str | None = None,
     unread: set[str] | None = None,
+    downloaded: dict[str, str] | None = None,
 ) -> str:
     """A space or one thread as markdown: header, then threads oldest→newest.
 
@@ -416,7 +421,8 @@ def render_conversation(
         for i, m in enumerate(group):
             reply = i > 0 or bool(m.get("threadReply"))
             lines.append(_render_message(m, names, reply=reply, target=target,
-                                         unread=m.get("name") in (unread or set())))
+                                         unread=m.get("name") in (unread or set()),
+                                         downloaded=downloaded))
             lines.append("")
     if not msgs:
         lines.append("_(no messages visible)_")

@@ -31,6 +31,7 @@ from mcp.server.elicitation import ElicitationResult
 from adapters.calendar import get_event, patch_event
 from models import DoResult, ErrorKind, MiseError
 from tools.elicit import ConfirmAnswer, GateQuestion, settle_gate
+from tools.event_seen import remember_description, rewritten_since
 from tools.events_util import (
     REAUTH_ADVICE,
     build_attachments,
@@ -52,12 +53,12 @@ from tools.events_util import (
     validate_visibility,
 )
 from tools.respond import _resolve_event_from_thread
+from tools.series_exceptions import undone_weeks_warnings
 from tools.update_event_attendees import merged_attendees
 from tools.update_event_preview import COSMETIC, STRUCTURAL, Edit, edit_preview
 from validation import is_gmail_api_id
 
 logger = logging.getLogger(__name__)
-
 
 
 def _read_event(file_id: str) -> tuple[dict[str, Any] | None, Any]:
@@ -77,6 +78,7 @@ def _plan_edit(
     properties: dict[str, str] | None, color: str | None,
     visibility: str | None, transparency: str | None,
     read: Any = None, optional_attendees: list[str] | str | None = None,
+    guests_can_modify: bool | None = None, supersede: bool = False,
 ) -> Edit | dict[str, Any]:
     """Read the event, validate, classify each change; an error dict on refusal.
 
@@ -114,6 +116,8 @@ def _plan_edit(
             f"'{event.get('summary', 'untitled')}' is CANCELLED — there is "
             "nothing to update.",
         )
+    if refusal := rewritten_since(event, content, supersede):
+        return refusal
 
     warnings: list[str] = []
     try:
@@ -182,6 +186,8 @@ def _plan_edit(
         changes["visibility"] = COSMETIC
     if transp:
         changes["transparency"] = COSMETIC
+    if guests_can_modify is not None:
+        changes["guests_can_modify"] = COSMETIC
 
     if not changes and warnings:
         return error("invalid_input", "Nothing left to change: " + "; ".join(warnings))
@@ -192,7 +198,7 @@ def _plan_edit(
             "time_min+time_max, attendees (added, never removed), "
             "optional_attendees (added or demoted), recurrence, "
             "include (Drive attachments), properties (queryable key-values), "
-            "color, visibility, transparency, or meet=True/False (add/remove).",
+            "color, visibility, transparency, guests_can_modify, or meet=True/False (add/remove).",
         )
 
     # Guests don't own the event's shape. Attendee-ADD is the one edit Google
@@ -233,13 +239,15 @@ def _plan_edit(
         if byday_warning:
             warnings.append(byday_warning)
 
+    warnings += undone_weeks_warnings(event, changes)
     structural = [f for f, kind in changes.items() if kind == STRUCTURAL]
     effective_updates = explicit_updates or ("all" if structural else "none")
     return Edit(event, disclosure, changes, added, recurrence_lines,
                  programme_keys, color_id, vis, transp, warnings, structural,
                  effective_updates, start, end, added_optional=added_optional,
                  made_optional=made_optional, meet=meet, meet_defaulted=meet_defaulted,
-                 adds_organiser=becoming_meeting)
+                 adds_organiser=becoming_meeting,
+                 new_text={"title": title, "location": location, "description": content})
 
 
 def update_event_confirm_message(
@@ -250,6 +258,7 @@ def update_event_confirm_message(
     properties: dict[str, str] | None, color: str | None,
     visibility: str | None, transparency: str | None,
     optional_attendees: list[str] | str | None = None,
+    guests_can_modify: bool | None = None, supersede: bool = False,
 ) -> str | None:
     """The dialog text for a structural edit: the preview's message.
 
@@ -263,7 +272,8 @@ def update_event_confirm_message(
     edit = _plan_edit(file_id, title, content, location, time_min, time_max,
                       attendees, recurrence, include, meet, send_updates,
                       properties, color, visibility, transparency, read=read,
-                      optional_attendees=optional_attendees)
+                      optional_attendees=optional_attendees, guests_can_modify=guests_can_modify,
+                      supersede=supersede)
     if isinstance(edit, dict) or not edit.structural:
         return None
     return str(edit_preview(edit, time_min, time_max, edit.meet)["message"])
@@ -286,6 +296,7 @@ def do_update_event(
     visibility: str | None = None,
     transparency: str | None = None,
     optional_attendees: list[str] | str | None = None,
+    guests_can_modify: bool | None = None, supersede: bool = False,
     confirm: bool = False,
     answer: ElicitationResult[ConfirmAnswer] | None = None,
     question: GateQuestion | None = None,
@@ -296,11 +307,14 @@ def do_update_event(
     carried (tools/confirm_gate.py); with no dialog, confirm= is the gate.
     """
     assert file_id is not None
+    if not isinstance(file_id, str):
+        return error("invalid_input", "update_event changes one event per call: pass a single file_id.")
 
     edit = _plan_edit(file_id, title, content, location, time_min, time_max,
                       attendees, recurrence, include, meet, send_updates,
                       properties, color, visibility, transparency,
-                      optional_attendees=optional_attendees)
+                      optional_attendees=optional_attendees, guests_can_modify=guests_can_modify,
+                      supersede=supersede)
     if isinstance(edit, dict):
         return edit
     meet = edit.meet
@@ -369,6 +383,9 @@ def do_update_event(
     if transp:
         body["transparency"] = transp
         previous["transparency"] = event.get("transparency", "opaque (busy)")
+    if guests_can_modify is not None:
+        body["guestsCanModify"] = guests_can_modify
+        previous["guests_can_modify"] = bool(event.get("guestsCanModify"))
     if include:
         try:
             new_attachments = build_attachments(include)
@@ -388,10 +405,7 @@ def do_update_event(
         body["attachments"] = merged
 
     if not body:
-        return error(
-            "invalid_input",
-            "Nothing left to change: " + "; ".join(warnings),
-        )
+        return error("invalid_input", "Nothing left to change: " + "; ".join(warnings))
 
     try:
         patched = patch_event(
@@ -402,6 +416,7 @@ def do_update_event(
             return error(e.kind.value, e.message + REAUTH_ADVICE)
         return error(e.kind.value, e.message)
 
+    remember_description(event.get("id"), patched.get("description"))
     cues: dict[str, Any] = {
         "changed": sorted(changes),
         "warnings": warnings,
@@ -449,6 +464,8 @@ def do_update_event(
         cues["visibility"] = readback_field(patched, "visibility", vis, "default")
     if transp:
         cues["transparency"] = readback_field(patched, "transparency", transp, "opaque")
+    if guests_can_modify is not None:
+        cues["guests_can_modify"] = bool(patched.get("guestsCanModify"))  # read back
     meet_link = extract_meet_link(patched)
     if meet and meet_link:
         cues["meet_link"] = meet_link

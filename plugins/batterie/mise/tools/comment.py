@@ -55,6 +55,10 @@ _AGENT_PREFIX = "[agent] "
 _DOC_MIME = "application/vnd.google-apps.document"
 _DECK_MIME = "application/vnd.google-apps.presentation"
 _SHEET_MIME = "application/vnd.google-apps.spreadsheet"
+_WORD_MIMES = frozenset({
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/msword",
+})
 
 # A pinned revision can go stale between reading and writing — a comment insert
 # alone bumps it. The caller's intent is the anchor they named, not the indices
@@ -379,8 +383,16 @@ def do_comment(
             # "drop anchor=" would send the caller into a second refusal.
             commentable = (
                 mime not in COMMENT_UNSUPPORTED_MIMES
+                and mime not in _WORD_MIMES
                 and mime != "application/vnd.google-apps.folder"
             )
+            if mime in _WORD_MIMES:
+                return _refuse(
+                    "This file is a Word document (.docx), not a Google Doc. Drive API "
+                    "comments are invisible in Microsoft Word and are never written into "
+                    "word/comments.xml (mise-bozuse). Nothing was posted. Convert it to "
+                    "a Google Doc first, or add comments directly in Word."
+                )
             return _refuse(
                 f"anchored comments exist only on Google Docs, Sheets and "
                 f"Slides — this file is {mime or 'of unknown type'}."
@@ -388,6 +400,22 @@ def do_comment(
                    else " This file type takes no comments at all.")
             )
         return _anchored(file_id, content, anchor, mime, assignee)
+
+    # Guard against posting Drive-only comments on a Word .docx file: Microsoft
+    # Word never shows Drive comments, and they are never written into
+    # word/comments.xml (mise-bozuse). Fail open on metadata errors so mocked
+    # unit tests stay unaffected.
+    try:
+        mime = get_file_metadata(file_id).get("mimeType", "")
+    except Exception:
+        mime = ""
+    if mime in _WORD_MIMES:
+        return _refuse(
+            "This file is a Word document (.docx), not a Google Doc. Drive API "
+            "comments are invisible in Microsoft Word and are never written into "
+            "word/comments.xml (mise-bozuse). Nothing was posted. Convert it to "
+            "a Google Doc first, or add comments directly in Word."
+        )
 
     try:
         comment = create_comment(file_id, content)

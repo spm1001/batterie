@@ -455,7 +455,7 @@ print('yes' if d.get('mcpServers') else 'no')
           cp "$src/$item" "$dest/$item"
         fi
       else
-        rm -rf "$dest/$item" 2>/dev/null || true
+        rm -rf "${dest:?}/$item" 2>/dev/null || true
       fi
     done
 
@@ -470,7 +470,7 @@ print('yes' if d.get('mcpServers') else 'no')
     new_includes=""
     [ -f "$src/.claude-plugin/vendor-include" ] && new_includes=$(vendor_include_paths < "$src/.claude-plugin/vendor-include")
     for inc in $(echo "$old_includes" | vendor_include_paths); do
-      echo "$new_includes" | grep -qxF "$inc" || rm -rf "${dest:?}/$inc"
+      grep -qxF -- "$inc" <<<"$new_includes" || rm -rf "${dest:?}/$inc"
     done
     for inc in $new_includes; do
       case "$inc" in
@@ -630,7 +630,7 @@ for d in "$KIT_DIR"/* "$KIT_DIR"/.[!.]*; do
   [ -e "$d" ] || continue
   n=$(basename "$d")
   case "$n" in .claude-plugin|CHANGELOG.md|hooks) continue ;; esac  # hooks/: write_kit_manifest writes or removes it
-  if ! printf '%s\n' $COMPONENT_NAMES | grep -qx "$n"; then
+  if ! grep -qxF -- "$n" <<<"$COMPONENT_NAMES"; then
     rm -rf "$d"
     echo "  PRUNED plugins/$KIT/$n (not a component)"
   fi
@@ -831,7 +831,7 @@ for b in bad:
     print(f"  {b}", file=sys.stderr)
 sys.exit(1 if bad else 0)
 PYEOF
-if ! printf '%b' "$QUARANTINED" | grep -qx "$MISE_COMP"; then
+if ! grep -qxF -- "$MISE_COMP" < <(printf '%b' "$QUARANTINED"); then
   stray=$(find "$KIT_DIR" -name credentials.json -not -path '*/.venv/*' | head -1)
   if [ -n "$stray" ]; then
     echo "FAIL: the public kit ships a bundled OAuth client ($stray) — it binds no Workspace" >&2; exit 1

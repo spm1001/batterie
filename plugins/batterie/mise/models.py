@@ -242,7 +242,7 @@ class EmailAttachment:
     display_size: tuple[int, int] | None = None
 
     # Thread-unique handle (tools.fetch.gmail_attachments.assign_attachment_refs):
-    # the deposit filename AND what attachment= accepts, so same-named parts
+    # what the deposit file is named after AND what attachment= accepts, so same-named parts
     # (every pasted image is 'image.png') stay reachable one by one.
     ref: str | None = None
     # Ref of an earlier part in the thread with the same name and size: probably

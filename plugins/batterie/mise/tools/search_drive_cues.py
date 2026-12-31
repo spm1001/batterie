@@ -75,6 +75,18 @@ def name_semantics_cue(raw_query: str) -> str | None:
     )
 
 
+_QUOTED = re.compile(r"'(?:\\.|[^'\\])*'", re.DOTALL)  # a string in Drive's query language; a quote inside it is backslashed
+
+
+def names_trashed(raw_query: str | None) -> bool:
+    """Whether a raw Drive query sets `trashed` itself, so ours must not be added.
+
+    Only outside quotes: name contains 'trashed' is a search for a file, and
+    reading it as the filter brought back binned files unasked.
+    """
+    return bool(raw_query and re.search(r"\btrashed\b", _QUOTED.sub("''", raw_query), re.IGNORECASE))
+
+
 _MAIL_OPERATOR = re.compile(
     r"(?:^|[\s(-])(?:from|to|cc|bcc|subject|after|before|newer_than|older_than|has|in|is|label|filename|category):\S",
     re.IGNORECASE)

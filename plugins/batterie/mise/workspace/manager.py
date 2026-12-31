@@ -150,6 +150,36 @@ def get_deposit_folder(
     return folder_path
 
 
+# Names every deposit writes for itself, so nothing fetched may take them.
+RESERVED_NAMES = {"content.md", "manifest.json", "comments.md"}
+_MAX_NAME_BYTES = 200  # filesystems cap a name at 255 bytes; 85 emoji or CJK characters reach it
+
+
+def raw_filename(name: str) -> str:
+    """The deposit filename for something a stranger named (an attachment, a Drive file): its own name, made safe and short enough."""
+    safe = re.sub(r"[\x00-\x1f\x7f/\\]", "_", name).strip().lstrip(".") or "original"
+    if len(safe.encode()) > _MAX_NAME_BYTES:
+        stem, dot, ext = safe.rpartition(".")
+        ext = f".{ext}" if dot and len(ext) <= 10 else ""
+        stem = stem if ext else safe
+        while len((stem + ext).encode()) > _MAX_NAME_BYTES:
+            stem = stem[:-1]
+        safe = stem + ext
+    return f"original-{safe}" if safe.lower() in RESERVED_NAMES else safe
+
+
+def deposit_path(folder: Path, filename: str) -> Path:
+    """Where `filename` goes in `folder`. Refuses one that would land outside it.
+
+    The backstop, not the cleaner: names from outside go through raw_filename
+    first, so this firing means a call site forgot to.
+    """
+    path = folder / filename
+    if folder.resolve() not in path.resolve().parents:
+        raise ValueError(f"Refusing to write outside the deposit folder: {filename!r}")
+    return path
+
+
 def write_content(
     folder: Path,
     content: str,
@@ -166,7 +196,7 @@ def write_content(
     Returns:
         Path to the written file
     """
-    file_path = folder / filename
+    file_path = deposit_path(folder, filename)
     file_path.write_text(content, encoding="utf-8")
     return file_path
 
@@ -179,7 +209,7 @@ def write_figures(folder: Path, figures: list[tuple[str, bytes]]) -> None:
     (mise-gerefe); call before _build_cues so they land in cues.files.
     """
     for figure_name, figure_bytes in figures:
-        (folder / figure_name).write_bytes(figure_bytes)
+        deposit_path(folder, figure_name).write_bytes(figure_bytes)
 
 
 def write_thumbnail(
@@ -253,7 +283,7 @@ def write_raw(
     Returns:
         Path to the written file
     """
-    file_path = folder / filename
+    file_path = deposit_path(folder, filename)
     file_path.write_bytes(data)
     return file_path
 

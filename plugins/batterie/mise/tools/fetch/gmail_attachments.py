@@ -17,7 +17,8 @@ from extractors.gmail import format_message_date
 from extractors.image import resize_image_bytes, SUPPORTED_IMAGE_MIME_TYPES
 from models import EmailAttachment
 from filters import trivial_reason
-from workspace import write_content, write_image
+from workspace import raw_filename, write_content, write_image
+from workspace.manager import RESERVED_NAMES
 
 from .common import is_text_file
 
@@ -162,12 +163,14 @@ def assign_attachment_refs(messages: list[Any]) -> None:
 def _unique_name(folder: Path, filename: str) -> str:
     """A name no earlier attachment in this deposit took. Gmail names every
     pasted image 'image.png', so two slides wrote one file and the first was
-    silently overwritten (mise-sajeso, found on its own evidence thread)."""
+    silently overwritten (mise-sajeso, found on its own evidence thread). The
+    names the deposit writes later count as taken: a PDF called 'content'
+    would put its text in content.md, and the thread would then replace it."""
     stem, dot, ext = filename.rpartition(".")
     if not dot:
         stem, ext = filename, ""
     candidate, n = filename, 1
-    taken = lambda name: any((folder / f).exists() for f in (name, f"{name}.md"))  # noqa: E731
+    taken = lambda name: any(f.lower() in RESERVED_NAMES or (folder / f).exists() for f in (name, f"{name}.md"))  # noqa: E731
     while taken(candidate):
         n += 1
         candidate = f"{stem}-{n}.{ext}" if dot else f"{stem}-{n}"
@@ -187,7 +190,7 @@ def _deposit_attachment_content(
     Shared by both Drive (pre-exfil) and Gmail download paths.
     Returns extraction result dict or None if type not handled.
     """
-    filename = _unique_name(folder, filename)
+    filename = _unique_name(folder, raw_filename(filename))  # the sender chose this name
     category = classify_attachment(mime_type)
 
     if category == "pdf":
@@ -230,7 +233,7 @@ def _deposit_attachment_content(
         deposited_filename = filename
         if resized.jpeg_fallback:
             # PNG was still > 4.5MB after resize — converted to JPEG.
-            deposited_filename = filename.rsplit(".", 1)[0] + ".jpg"
+            deposited_filename = _unique_name(folder, filename.rsplit(".", 1)[0] + ".jpg")
 
         write_image(folder, resized.content_bytes, deposited_filename)
 

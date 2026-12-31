@@ -14,7 +14,7 @@ from typing import Any
 
 from html_convert import html_to_text_with_links
 from models import FetchError, FetchResult
-from workspace import get_deposit_folder, write_content, write_manifest, write_raw
+from workspace import get_deposit_folder, raw_filename, write_content, write_manifest, write_raw
 
 from .common import _build_cues
 
@@ -80,8 +80,7 @@ def deposit_unextracted_attachment(
         content_path = write_content(folder, _render_eml(data))
         extra: dict[str, Any] = {"source": source_label, "gmail_thread_id": thread_id, "mime_type": mime_type}
         if raw:
-            write_raw(folder, data, attachment_name)
-            extra["raw_file"] = attachment_name
+            extra["raw_file"] = write_raw(folder, data, raw_filename(attachment_name)).name
         if warnings:
             extra["warnings"] = warnings
         write_manifest(folder, "eml", title, thread_id, extra=extra)
@@ -102,8 +101,8 @@ def deposit_unextracted_attachment(
         )
 
     folder = get_deposit_folder("file", title, thread_id, base_path=base_path)
-    raw_path = write_raw(folder, data, attachment_name)
-    extra = {"source": source_label, "gmail_thread_id": thread_id, "mime_type": mime_type, "raw_file": attachment_name}
+    raw_path = write_raw(folder, data, raw_filename(attachment_name))
+    extra = {"source": source_label, "gmail_thread_id": thread_id, "mime_type": mime_type, "raw_file": raw_path.name}
     content_path = raw_path
     is_zip = mime_type.lower() in _ZIP_MIMES or attachment_name.lower().endswith(".zip")
     members = _zip_members(data) if is_zip else None

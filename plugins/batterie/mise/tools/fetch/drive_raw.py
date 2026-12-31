@@ -27,29 +27,12 @@ from typing import Any
 from adapters.drive import GOOGLE_SHORTCUT_MIME, get_file_metadata
 from adapters.drive_raw import download_file_to_path
 from models import FetchError, FetchResult
-from workspace import get_deposit_folder, write_content, write_manifest
+from workspace import get_deposit_folder, raw_filename, write_content, write_manifest
 from workspace.manager import enrich_manifest
 
 from .common import _build_cues, add_file_provenance
 
 _GOOGLE_NATIVE_PREFIX = "application/vnd.google-apps."
-_RESERVED_NAMES = {"content.md", "manifest.json", "comments.md"}
-
-
-_MAX_NAME_BYTES = 200  # filesystems cap a name at 255 bytes; 85 emoji or CJK characters reach it
-
-
-def raw_filename(name: str) -> str:
-    """The deposit filename for a Drive file's original: its own name, made safe and short enough."""
-    safe = name.replace("/", "_").replace("\\", "_").strip().lstrip(".") or "original"
-    if len(safe.encode()) > _MAX_NAME_BYTES:
-        stem, dot, ext = safe.rpartition(".")
-        ext = f".{ext}" if dot and len(ext) <= 10 else ""
-        stem = stem if ext else safe
-        while len((stem + ext).encode()) > _MAX_NAME_BYTES:
-            stem = stem[:-1]
-        safe = stem + ext
-    return f"original-{safe}" if safe in _RESERVED_NAMES else safe
 
 
 def _resolve(file_id: str) -> tuple[str, dict[str, Any]]:

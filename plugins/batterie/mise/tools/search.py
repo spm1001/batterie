@@ -36,7 +36,7 @@ from validation import (
 )
 from token_store import ambient_mode, override_path
 from tools.event_seen import remember_description
-from tools.search_drive_cues import drive_incomplete_cue, drive_truncated_cue, mail_syntax_cue, name_semantics_cue
+from tools.search_drive_cues import drive_incomplete_cue, drive_truncated_cue, mail_syntax_cue, name_semantics_cue, names_trashed
 from tools.search_chat import collect_chat_results, run_chat_search
 # Re-exported for callers and tests that have always imported these from here;
 # they moved to a sibling for the module-size ceiling (mise-jefaki).
@@ -223,7 +223,7 @@ def do_search(
 
     def _run_drive() -> DriveSearchResults:
         parts: list[str] = []
-        raw_has_trashed = bool(raw_query and "trashed" in raw_query.lower())
+        raw_has_trashed = names_trashed(raw_query)
         if not raw_has_trashed:
             parts.append("trashed = false")
         if raw_query and raw_query.strip():

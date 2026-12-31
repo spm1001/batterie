@@ -8,6 +8,8 @@ Filesystem-first pattern: content goes to disk, Claude reads what it needs.
 from .manager import (
     slugify,
     get_deposit_folder,
+    raw_filename,
+    deposit_path,
     write_content,
     write_figures,
     write_thumbnail,
@@ -23,6 +25,8 @@ from .manager import (
 __all__ = [
     "slugify",
     "get_deposit_folder",
+    "raw_filename",
+    "deposit_path",
     "write_content",
     "write_figures",
     "write_thumbnail",

@@ -16,7 +16,7 @@ from extractors.image import resize_image_bytes
 from models import FetchResult, FetchError, InviteState, MiseError, ErrorKind
 from validation import is_gmail_api_id, diagnose_fetch_404
 from workspace.manager import deposit_lock
-from workspace import get_deposit_folder, write_content, write_figures, write_manifest, write_image, write_raw
+from workspace import get_deposit_folder, write_content, write_figures, write_manifest, write_image, write_raw, raw_filename
 
 from .common import _build_cues, _deposit_pdf_thumbnails, deposit_sheet_notes, page_picture_cue, pdf_page_fidelity
 from .gmail_attachments import (
@@ -393,6 +393,7 @@ def _deposit_raw(folder: Path, data: bytes | None, filename: str) -> dict[str, A
     """
     if data is None:
         return {"warnings": ["raw=True requested but the original bytes were unavailable"]}
+    filename = raw_filename(filename)
     try:
         write_raw(folder, data, filename)
         return {"raw_file": filename}
@@ -626,9 +627,9 @@ def fetch_attachment(
                 message=f"Image validation failed: {e}",
             )
 
-        deposited_filename = attachment_name
+        deposited_filename = raw_filename(attachment_name)
         if resized.jpeg_fallback:
-            deposited_filename = attachment_name.rsplit(".", 1)[0] + ".jpg"
+            deposited_filename = deposited_filename.rsplit(".", 1)[0] + ".jpg"
 
         folder = get_deposit_folder("image", title, thread_id, base_path=base_path)
         image_path = write_image(folder, resized.content_bytes, deposited_filename)
@@ -679,7 +680,7 @@ def fetch_attachment(
             content_bytes = _download_attachment_bytes(target_msg, target_att, mime_type)
 
         content = content_bytes.decode("utf-8", errors="replace")
-        ext = attachment_name.rsplit(".", 1)[-1].lower() if "." in attachment_name else "txt"
+        ext = raw_filename(attachment_name).rsplit(".", 1)[-1].lower() if "." in attachment_name else "txt"
         content_filename = f"content.{ext}"
 
         folder = get_deposit_folder("text", title, thread_id, base_path=base_path)

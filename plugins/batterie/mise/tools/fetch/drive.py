@@ -26,7 +26,7 @@ from extractors.sheets import extract_sheets_content
 from extractors.slides import extract_slides_content
 from extractors.video import extract_video_content
 from models import FetchResult, FetchError, EmailContext
-from workspace import get_deposit_folder, write_content, write_figures, write_manifest, write_thumbnail, write_image, write_chart, write_charts_metadata
+from workspace import deposit_path, get_deposit_folder, raw_filename, write_content, write_figures, write_manifest, write_thumbnail, write_image, write_chart, write_charts_metadata
 
 from .common import (
     _build_cues, _build_email_context_metadata, _deposit_pdf_thumbnails,
@@ -576,8 +576,9 @@ def fetch_office(file_id: str, title: str, metadata: dict[str, Any], office_type
     raw_file: str | None = None
     if office_type == "xlsx" and (result.raw_bytes or result.raw_temp_path):
         # Preserve original filename — consistent with Gmail attachment deposits
-        raw_file = title if title.lower().endswith(".xlsx") else f"{title}.xlsx"
-        dest = folder / raw_file
+        raw_file = raw_filename(title)
+        raw_file += "" if raw_file.lower().endswith(".xlsx") else ".xlsx"
+        dest = deposit_path(folder, raw_file)
         if result.raw_temp_path:
             # Large file: copy directly from temp — avoids doubling peak memory
             import shutil

@@ -27,12 +27,21 @@ from __future__ import annotations
 
 import base64
 import binascii
-import html
 import re
 from dataclasses import dataclass, field
 from email.message import Message
 from email.parser import BytesHeaderParser
 from email.policy import compat32
+
+from tools.draft_mime_match import (
+    _QUOTE_CHARS,
+    _edit_html,
+    _edit_plain,  # noqa: F401 — re-exported for callers/tests
+    _edit_plain_with_form,
+    html_forms,  # noqa: F401 — re-exported for callers/tests
+    html_replacement,  # noqa: F401
+    visible_text_count,
+)
 
 _HEAD_END = re.compile(rb"\r?\n\r?\n")
 _EDITABLE_TYPES = ("text/plain", "text/html")
@@ -254,60 +263,6 @@ def _rewrite_part_head(head: bytes, new_cte: str | None, new_charset: str | None
 # The edit plan
 # ---------------------------------------------------------------------------
 
-def _crlf_normalised(text: str, message_crlf: bool) -> bool:
-    """True when it is safe to edit text in LF form and convert back to CRLF.
-
-    Every line break is CRLF — or there is none, in a CRLF message, so that a
-    replacement carrying a line break does not insert a bare LF."""
-    if "\r\n" in text:
-        return "\n" not in text.replace("\r\n", "")
-    return "\n" not in text and message_crlf
-
-
-def html_forms(find: str) -> list[str]:
-    """The spellings a plain-text phrase may take in an HTML source, verbatim first."""
-    base = html.escape(find, quote=False)
-    forms = [find, base]
-    for apos in ("'", "&#39;", "&#x27;"):
-        for quot in ('"', "&quot;"):
-            forms.append(base.replace("'", apos).replace('"', quot))
-    seen: list[str] = []
-    for f in forms:
-        if f not in seen:
-            seen.append(f)
-    return seen
-
-
-def html_replacement(content: str) -> str:
-    """Plain-text replacement rendered for the HTML part: escaped, line breaks as <br>."""
-    # quote=False: the replacement only ever lands in a text node (see _edit_html).
-    return html.escape(content, quote=False).replace("\n", "<br>")
-
-
-# Markup a match must never land in: comments, style/script bodies, and tags
-# (whose attributes — alt, title, style, href — are not the text a reader sees).
-_HTML_NON_TEXT = re.compile(
-    r"(<!--.*?-->|<style\b.*?</style\s*>|<script\b.*?</script\s*>|<[^>]*>)",
-    re.S | re.I,
-)
-
-
-# A character reference in a text node: &amp; &#39; &#x27; &nbsp;
-_CHAR_REF = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);")
-
-
-def _text_segments(source: str) -> list[str]:
-    """source split so that even indexes are text nodes and odd ones are markup."""
-    return _HTML_NON_TEXT.split(source)
-
-
-def visible_text_count(source: str, find: str) -> int:
-    """How often find appears in the HTML's visible text — a diagnostic, never an edit target."""
-    visible = "".join(_text_segments(source)[0::2])
-    visible = html.unescape(visible).replace("\xa0", " ")
-    squash = lambda s: re.sub(r"\s+", " ", s)
-    return squash(visible).count(squash(find))
-
 
 def _preview(text: str, replacement: str, limit: int = 3, width: int = 60) -> list[str]:
     out: list[str] = []
@@ -321,57 +276,6 @@ def _preview(text: str, replacement: str, limit: int = 3, width: int = 60) -> li
         out.append(("…" if lo else "") + snippet + ("…" if hi < len(text) else ""))
         start = at + len(replacement)
     return out
-
-
-def _edit_plain(text: str, find: str, content: str, message_crlf: bool) -> tuple[int, str]:
-    crlf = _crlf_normalised(text, message_crlf)
-    body = text.replace("\r\n", "\n") if crlf else text
-    f = find.replace("\r\n", "\n") if crlf else find
-    c = content.replace("\r\n", "\n") if crlf else content
-    n = body.count(f)
-    if n > 0:
-        updated = body.replace(f, c)
-    elif "\n" not in f and len(f.split()) > 1:
-        # Gmail hard-wraps long text/plain paragraphs at ~78 cols while leaving
-        # text/html unwrapped (mise-jigegu). Match across single soft-wrap
-        # newlines (never double \n\n paragraph breaks) when verbatim misses.
-        pat = re.compile(r"(?:[ \t]+|[ \t]*\n[ \t]*)".join(re.escape(tok) for tok in f.split()))
-        updated, n = pat.subn(lambda _: c, body)
-    else:
-        updated = body
-    return n, (updated.replace("\n", "\r\n") if crlf else updated)
-
-
-def _edit_html(text: str, find: str, content: str) -> tuple[int, str, str]:
-    """Count across every HTML spelling of find, in text nodes only.
-
-    Returns (matches, new_text, form). One alternation pass, longest spelling
-    first, because sequential str.replace calls could re-match a spelling
-    inside a replacement already inserted.
-    """
-    forms = sorted(html_forms(find), key=len, reverse=True)
-    pattern = re.compile("|".join(re.escape(f) for f in forms))
-    rep = html_replacement(content)
-    segments = _text_segments(text)
-    used: set[str] = set()
-    total = 0
-    for at in range(0, len(segments), 2):
-        segment = segments[at]
-        refs = [(m.start(), m.end()) for m in _CHAR_REF.finditer(segment)]
-        hits: list[re.Match[str]] = []
-        for m in pattern.finditer(segment):
-            # A match may cover a whole character reference ('&amp;') but never
-            # begin or end inside one ('amp' in '&amp;', '39' in '&#39;').
-            if any(lo < m.start() < hi or lo < m.end() < hi for lo, hi in refs):
-                continue
-            hits.append(m)
-        for m in reversed(hits):
-            segment = segment[:m.start()] + rep + segment[m.end():]
-        used |= {m.group(0) for m in hits}
-        segments[at] = segment
-        total += len(hits)
-    form = "verbatim" if used <= {find} else "html-escaped"
-    return total, "".join(segments), form
 
 
 def _labels(leaves: list[TextLeaf]) -> list[str]:
@@ -408,22 +312,53 @@ def plan_draft_edit(raw: bytes, find: str, content: str, expected: int = 1) -> D
                 f"The draft's {leaf.content_type} part could not be decoded "
                 f"({leaf.cte}, charset {leaf.charset}: {e}); nothing was written."))
 
-    reports: list[PartReport] = []
-    edited: list[tuple[TextLeaf, str]] = []
-    for (leaf, text), label in zip(decoded, _labels(leaves)):
-        if leaf.content_type == "text/html":
-            n, new, form = _edit_html(text, find, content)
-            seen = visible_text_count(text, find)
-            note = None
-            if n < expected and seen > n:
-                note = (f"the phrase appears {seen}x in this part's visible text, but with markup "
-                        "inside it (a line break, link, formatting or &nbsp;), so it cannot be "
-                        "matched as written")
-            reports.append(PartReport(label, n, form, note))
+    def _run_pass(
+        wrap: bool, fold_quotes: bool,
+    ) -> tuple[list[PartReport], list[tuple[TextLeaf, str]]]:
+        pass_reports: list[PartReport] = []
+        pass_edited: list[tuple[TextLeaf, str]] = []
+        for (leaf, text), label in zip(decoded, _labels(leaves)):
+            if leaf.content_type == "text/html":
+                n, new, form = _edit_html(text, find, content, wrap=wrap, fold_quotes=fold_quotes)
+                seen = visible_text_count(text, find)
+                note = None
+                if n < expected and seen > n:
+                    note = (f"the phrase appears {seen}x in this part's visible text, but with markup "
+                            "inside it (a line break, link, formatting or &nbsp;), so it cannot be "
+                            "matched as written")
+                pass_reports.append(PartReport(label, n, form, note))
+            else:
+                n, new, form = _edit_plain_with_form(
+                    text, find, content, message_crlf, wrap=wrap, fold_quotes=fold_quotes,
+                )
+                pass_reports.append(PartReport(label, n, form))
+            pass_edited.append((leaf, new))
+        return pass_reports, pass_edited
+
+    # Tier 1: strict verbatim + HTML entities (never disturbs already-matching edits).
+    reports, edited = _run_pass(wrap=False, fold_quotes=False)
+    if any(r.matches != expected for r in reports):
+        # Tier 2: soft-wrap tolerant (single spaces across single soft-wrap breaks).
+        wrap_reports, wrap_edited = _run_pass(wrap=True, fold_quotes=False)
+        if all(r.matches == expected for r in wrap_reports):
+            reports, edited = wrap_reports, wrap_edited
         else:
-            n, new = _edit_plain(text, find, content, message_crlf)
-            reports.append(PartReport(label, n))
-        edited.append((leaf, new))
+            # Tier 3: quote-folded without wrap first, then with wrap (case E).
+            if any(ch in _QUOTE_CHARS for ch in find):
+                for use_wrap in (False, True):
+                    folded_reports, folded_edited = _run_pass(wrap=use_wrap, fold_quotes=True)
+                    if all(r.matches == expected for r in folded_reports):
+                        reports, edited = folded_reports, folded_edited
+                        break
+            # If still refused, prefer Tier 2's counts only when Tier 1 had a zero-match
+            # part and Tier 2 found matches in every part (so wrapped 2-vs-1 or 2-vs-2
+            # reports real counts without hiding a working Tier 1 count like 1/1).
+            if (
+                any(r.matches != expected for r in reports)
+                and any(r.matches == 0 for r in reports)
+                and all(r.matches > 0 for r in wrap_reports)
+            ):
+                reports, edited = wrap_reports, wrap_edited
 
     if any(r.matches != expected for r in reports):
         lines = [f"{r.content_type}: {r.matches} match(es), expected {expected}"

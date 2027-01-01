@@ -17,10 +17,10 @@ Create:
   create: title= and content= (or file_path= from disk, or source= to replay a .mise deposit with base_path=). doc_type=: 'doc' (default, markdown/HTML), 'sheet' (CSV), 'file', 'folder', or 'form' (YAML/JSON). Optional: folder_id=, page_setup= ('pageless'/'a4' for docs; 'plain' for sheets), properties={k: v} public tags.
 
 Edit Docs, Sheets, and files (all target file_id=):
-  overwrite: replaces the whole file (or range= on a Sheet) via content=, file_path=, or source=.
-  prepend / append: add plain text at the start or end of a Doc. append with tab='Title' creates a NEW Doc or Sheet tab (cannot target an existing Doc tab).
-  replace_text: replaces find= with content= (or remove=True to delete) across all Doc tabs, in a Google Form (in place, preserving response linkage), or in a Gmail draft (draft ID as file_id=; count=N asserts matches per part).
-  Docs suggestions: pass suggest=True on prepend, append, or replace_text; operation='suggest' with action='accept'|'reject' and find='s2' resolves IDs from fetch(suggestions='markup').
+  overwrite: replaces the whole file (or Sheet range=) via content=, file_path=, or source=. restore_comment=False skips overwrite's Doc comment (ignored with a note on prepend/append/replace_text).
+  prepend / append: add plain text to a Doc; append tab='Title' creates a NEW Doc/Sheet tab (cannot target an existing Doc tab).
+  replace_text: replaces find= with content= (or remove=True to delete) across Doc tabs, Forms (keeps responses), files, Sheets, or Gmail drafts (draft ID). count=N guards exact matches (Docs, Forms, files, drafts).
+  Docs suggestions: suggest=True on prepend/append/replace_text; suggest with action='accept'|'reject' and find='s2' resolves IDs from fetch(suggestions='markup').
   Sheets: CSV in content= with A1 range= ('Tab' or 'Tab!F9:F15'). With range='Tab!33', append inserts after row 33 and prepend before row 33 ('Tab!C' for cols; count=N instead of content= inserts blank rows/cols). Links: [label](url); chips: @url. format: action='tidy'|'table'|'plain', optional range=.
 
 Calendar:

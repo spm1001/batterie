@@ -1,10 +1,24 @@
 # Reading and looking
 
-## `fetch` and `extract`
+## `url2md`, `fetch` and `extract`
+
+**`url2md URL` prints the page as Markdown,** ready for `head`, `rg` or a file (`-o FILE`). `passe fetch URL` reads it the same way and gives you JSON, with anything over 2,000 words in a file. `url2md` prints it all, so look at the word count on stderr, or pipe it through `head`, before you take in a long one.
+
+| `url2md` | |
+|------|-----------|
+| `--browser` | Straight to Chrome, with its sign-ins |
+| `--raw` | The HTML instead |
+| `--json` | One JSON object: the content, address, status and warnings |
+| `--timeout 20` | Give up after 20 seconds in all (60 unless you say) |
+| `url2md - --base-url URL` | HTML on standard input, from that address |
+
+A bot check or a refusal prints nothing on stdout, and exits 1. A missing page (HTTP 404) prints what the site sent, and exits 1. After a pipe you see the last command's exit code, so read the line on stderr.
+
+**PDFs** work in `url2md` and `passe fetch`, if poppler's `pdftotext` is installed. You get the text, and the path of the PDF, which is kept in case you need the pictures or the layout. A scan has no text: it says so. Neither can read a PDF that needs a sign-in, or one over 100 MB.
 
 `passe fetch URL` tries plain HTTP first and starts Chrome only if that isn't good enough. The summary says which happened: `fast_path`, and `fast_path_reason` when Chrome took over. It doesn't use Chrome's sign-ins or cookies for that, so for a page behind one (or one already cleared in Chrome) pass `--browser`: `passe fetch --browser URL`, or use a script (`passe run -c 'goto URL; extract'`).
 
-Exit codes for `fetch`: 0 fine; 1 you got something, but it's thin or `blocked`; 2 it failed.
+Exit codes for both: 0 fine; 1 you got something, but it's thin or `blocked`; 2 it failed. Only `url2md` counts an HTTP error page as 1.
 
 **If the text looks wrong**, try these in order:
 

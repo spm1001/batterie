@@ -25,6 +25,7 @@ from typing import Any
 from adapters.forms import fetch_form, list_form_responses
 from models import DoResult, MiseError
 from tools.common import NO_MATCH_WARNING
+from tools.edit_guards import count_mismatch_error
 from tools.form_create import (
     _api_batch_update,
     _build_question_item,
@@ -260,6 +261,7 @@ def form_replace_text(
     find: str,
     replace: str,
     metadata: dict[str, Any],
+    count: int | None = None,
 ) -> DoResult | dict[str, Any]:
     """Surgically replace text inside a live Google Form via updateItem/updateFormInfo.
 
@@ -306,6 +308,19 @@ def form_replace_text(
             })
             occurrences += n
             items_updated += 1
+
+    if count is not None and occurrences != count:
+        return count_mismatch_error(count, occurrences, find, target="Google Form")
+    if count is not None and not existing.get("revisionId"):
+        return {
+            "error": True,
+            "kind": "internal",
+            "message": (
+                "Could not read a form revisionId before guarded replace_text — "
+                "refusing rather than writing unguarded. Retry, or drop count=. "
+                "Nothing was written."
+            ),
+        }
 
     title = info_updates.get("title") or info.get("title") or metadata.get("name", file_id)
     cues: dict[str, Any] = {

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -72,11 +71,29 @@ def _is_dark_fill(color: Any) -> bool:
 
 
 def _dark_rects_on_page(page: Any) -> list[tuple[float, float, float, float]]:
-    """Collect bounding boxes (x0, top, x1, bottom) of non-white filled rects."""
+    """Collect bounding boxes (x0, top, x1, bottom) of non-white filled rects and curves."""
     boxes: list[tuple[float, float, float, float]] = []
     for r in getattr(page, "rects", None) or ():
         if r.get("fill") and _is_dark_fill(r.get("non_stroking_color")):
             boxes.append((float(r["x0"]), float(r["top"]), float(r["x1"]), float(r["bottom"])))
+    for c in getattr(page, "curves", None) or ():
+        if not (c.get("fill") and _is_dark_fill(c.get("non_stroking_color"))):
+            continue
+        # pdfminer's curve bbox and pts use only endpoints, giving a filled oval
+        # height 0; every control point in `path` is already in top-down coords.
+        coords = [
+            pt for seg in (c.get("path") or ())
+            for pt in seg[1:]
+            if isinstance(pt, (tuple, list)) and len(pt) == 2
+        ]
+        if not coords:
+            coords = list(c.get("pts") or ())
+        if coords:
+            xs = [float(p[0]) for p in coords]
+            ys = [float(p[1]) for p in coords]
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+        elif all(k in c for k in ("x0", "top", "x1", "bottom")):
+            boxes.append((float(c["x0"]), float(c["top"]), float(c["x1"]), float(c["bottom"])))
     return boxes
 
 
@@ -174,23 +191,26 @@ def _collect_page_hidden_runs(page: Any) -> tuple[list[tuple[str, str]], set[int
     return runs, hidden_ids
 
 
-def _strip_run_from_text(page_text: str, run_text: str) -> tuple[str, bool]:
-    """Remove a hidden run from a page's extracted text, whitespace-flexibly."""
-    tokens = run_text.split()
-    if not tokens:
-        return page_text, False
-    # Match tokens separated by any horizontal whitespace (pdftotext -layout
-    # may vary column padding relative to pdfplumber).
-    pattern = re.compile(r"[ \t]*".join(re.escape(t) for t in tokens))
-    if not pattern.search(page_text):
-        # Also try matching across optional newlines (wrapped tiny runs)
-        pattern = re.compile(r"\s+".join(re.escape(t) for t in tokens))
-        if not pattern.search(page_text):
-            return page_text, False
-    cleaned = pattern.sub("", page_text)
-    # Remove trailing spaces on affected lines without collapsing intentional paragraphs
-    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
-    return cleaned, True
+def _rebuild_visible_page_text(page: Any, hidden_ids: set[int]) -> str:
+    """Re-extract a single page with hidden characters excluded by character identity.
+
+    Never deletes hidden text by searching the flattened string (a hidden "1"
+    would turn "11,210" into ",20", and a hidden "an" turns "Manchester" into
+    "Mchester"). Only pages that actually carry hidden characters use this path;
+    clean pages keep pdftotext -layout's output verbatim.
+    """
+    def _keep_visible(obj: dict[str, Any], _hid: set[int] = hidden_ids) -> bool:
+        return obj.get("object_type") != "char" or id(obj) not in _hid
+
+    filtered = page.filter(_keep_visible)
+    rebuilt = filtered.extract_text(layout=True) or ""
+    lines = [ln.rstrip() for ln in rebuilt.splitlines()]
+    # Trim leading/trailing empty padding lines that layout=True adds for page margins.
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines)
 
 
 def scrub_pdf_hidden_text(
@@ -202,9 +222,9 @@ def scrub_pdf_hidden_text(
     """Detect and strip mechanically invisible text runs from extracted PDF text.
 
     Preserves pdftotext -layout's column alignment and \\f page boundaries on
-    clean pages and on visible lines of scrubbed pages. Falls back per-page to
-    pdfplumber's filtered layout extraction only if a hidden run could not be
-    cleanly matched in pdftotext's output.
+    clean pages. On pages containing hidden characters, removes ONLY those
+    characters by position/identity via pdfplumber's page.filter — never by
+    regex-searching the flattened page text.
     """
     if pdfplumber is None:
         return PdfScrubResult(
@@ -227,35 +247,17 @@ def scrub_pdf_hidden_text(
                 if not runs:
                     continue
 
-                page_text = pages_out[idx] if idx < len(pages_out) else ""
-                unmatched_long = False
                 for reason, run_text in runs:
                     counts[reason] = counts.get(reason, 0) + 1
                     total_runs += 1
                     chars_stripped += len(run_text)
-                    if idx < len(pages_out):
-                        page_text, matched = _strip_run_from_text(page_text, run_text)
-                        if not matched and len(run_text.replace(" ", "")) >= 4:
-                            unmatched_long = True
 
                 if idx < len(pages_out):
-                    if unmatched_long:
-                        # Fallback for this page only: re-extract visible chars only
-                        def _keep_visible(obj: dict[str, Any], _hid: set[int] = hidden_ids) -> bool:
-                            return obj.get("object_type") != "char" or id(obj) not in _hid
-
-                        filtered = page.filter(_keep_visible)
-                        rebuilt = filtered.extract_text(layout=True) or ""
-                        if rebuilt.strip():
-                            page_text = rebuilt
-                    # Drop lines that became completely blank solely from scrubbing
-                    lines = [ln for ln in page_text.splitlines() if ln.strip() or ln == ""]
-                    pages_out[idx] = "\n".join(lines)
+                    pages_out[idx] = _rebuild_visible_page_text(page, hidden_ids)
 
         if not total_runs:
             return PdfScrubResult(content=content)
 
-        # Also catch Drive-OCR / non-form-feed single-blob content when pages_out had 1 chunk
         scrubbed_content = "\f".join(pages_out)
         stripped = {**counts, "total_runs": total_runs, "chars_stripped": chars_stripped}
         parts = [f"{v} {k.replace('_', ' ')}" for k, v in counts.items()]

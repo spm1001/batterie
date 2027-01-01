@@ -170,8 +170,9 @@ def share_confirm_message(
 
 def share_preview_message(
     file_name: str, emails: list[str], role: str, *, expires: str | None = None,
+    role_changes: list[str] | None = None,
 ) -> str:
-    """The preview's words, which are also the dialog's: the file and role, then who gets it."""
+    """The preview's words, which are also the dialog's: file, role, recipients, and any role changes."""
     exp_part = f" until {expires}" if expires else ""
     lines = [f"Share '{file_name}' as {role}{exp_part} with:"]
     current = ""
@@ -183,6 +184,7 @@ def share_preview_message(
         else:
             current = joined
     lines.append(current)
+    lines.extend(role_changes or ())
     return dialog_lines(lines)
 
 
@@ -231,6 +233,7 @@ def _share_file(
             ),
         }
         changes: list[str] = []
+        dialog_changes: list[str] = []
         for em in emails:
             cur = existing.get(em.lower())
             if cur and cur.get("inherited") and _ROLE_RANK.get(role, 0) < _ROLE_RANK.get(cur.get("role", ""), 0):
@@ -238,8 +241,10 @@ def _share_file(
                     f"{em} currently has inherited {cur['role']} access from a parent folder "
                     f"— downgrading to {role} on this child file will not reduce inherited access."
                 )
+                dialog_changes.append(f"{em} keeps inherited {cur['role']} access from a parent folder.")
             elif cur and not cur.get("inherited") and cur.get("role") != role:
                 changes.append(f"{em}: role change {cur['role']} -> {role}")
+                dialog_changes.append(f"Changes {em} from {cur['role']} to {role}.")
         if changes:
             preview_cues["role_changes"] = changes
         preview_dict: dict[str, Any] = {
@@ -248,7 +253,9 @@ def _share_file(
             "file_id": file_meta["id"],
             "title": file_name,
             "web_link": file_meta.get("webViewLink", ""),
-            "message": share_preview_message(file_name, emails, role, expires=expires),
+            "message": share_preview_message(
+                file_name, emails, role, expires=expires, role_changes=dialog_changes,
+            ),
             "shared_with": emails,
             "role": role,
             "cues": with_identity(preview_cues),

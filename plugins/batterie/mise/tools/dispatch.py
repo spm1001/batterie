@@ -104,7 +104,7 @@ DO_PARAM_DEFAULTS: dict[str, Any] = {
     "to": None, "subject": None, "cc": None, "include": None,
     "reply_all": False, "role": None, "expires": None, "confirm": False, "label": None,
     "remove": False, "comment_id": None, "action": None, "force": False,
-    "restore_comment": True, "supersede": False, "range": None, "tab": None,
+    "restore_comment": None, "supersede": False, "range": None, "tab": None,
     "anchor": None, "suggest": False, "quote": None,
     "attendees": None, "time_min": None, "time_max": None, "location": None,
     "meet": None, "recurrence": None, "send_updates": None, "duration": None,
@@ -139,10 +139,10 @@ OP_PARAMS: dict[str, frozenset[str]] = {
     "unshare": frozenset({"file_id", "to", "confirm"}),
     "overwrite": frozenset({"file_id", "content", "source", "base_path",
                             "file_path", "restore_comment", "range", "supersede"}),
-    "prepend": frozenset({"file_id", "content", "suggest", "range", "count"}),
-    "append": frozenset({"file_id", "content", "tab", "suggest", "range", "count"}),
+    "prepend": frozenset({"file_id", "content", "suggest", "range", "count", "restore_comment"}),
+    "append": frozenset({"file_id", "content", "tab", "suggest", "range", "count", "restore_comment"}),
     "replace_text": frozenset({"file_id", "find", "content", "suggest", "remove",
-                               "count"}),
+                               "count", "restore_comment"}),
     "draft": frozenset({"to", "subject", "content", "cc", "include", "file_id", "quote",
                         "supersede"}),
     "reply_draft": frozenset({"file_id", "content", "cc", "include",
@@ -199,6 +199,12 @@ HANDLER_TOLERANCES: dict[tuple[str, str], str] = {
         "Docs-only. On a Sheet, Form or plain file no restore comment is ever "
         "posted, so restore_comment=False — asking for no notification — is "
         "already met. Measured: 5/8 wanted silence, 3/8 a note, 0/8 a refusal.",
+    ("replace_text", "restore_comment"):
+        "Surgical edits never post a restore comment: restore_comment=False proceeds with a note, explicit True refuses (mise-kidama).",
+    ("append", "restore_comment"):
+        "Surgical edits never post a restore comment: restore_comment=False proceeds with a note, explicit True refuses (mise-kidama).",
+    ("prepend", "restore_comment"):
+        "Surgical edits never post a restore comment: restore_comment=False proceeds with a note, explicit True refuses (mise-kidama).",
     ("overwrite", "supersede"):
         "Docs-only. Guards against clobbering concurrent human edits to a Doc "
         "since the last fetch; on a Sheet, Form or plain file it is a harmless no-op.",
@@ -236,8 +242,8 @@ PARAM_HINTS: dict[str, str] = {
     "range": "range= is Sheets A1 notation. format: 'Tab' or 'Tab!A1:H20'. overwrite: 'Tab' or 'Tab!F9:F15' scopes "
              "what a replace writes. append/prepend: 'Tab!33' inserts rows after/"
              "before row 33. trash: 'Tab!34:36' deletes rows (previews first; confirm=True on the user's yes).",
-    "count": "count= is how many times find must match in EACH part of a Gmail draft "
-             "(replace_text), or how many blank rows a Sheet append/prepend inserts.",
+    "count": "count= guards replace_text on a Google Doc, Form, plain file or Gmail draft "
+             "(exact match count, or nothing is written), or inserts blank rows on Sheet append/prepend.",
     "file_id": "file_id= names an artefact that already exists; to change one, "
                "reach for overwrite/prepend/append/replace_text.",
 }
@@ -276,22 +282,25 @@ DISPATCH: dict[str, Any] = {
         source=p["source"], base_path=p["base_path"],
         metadata=p.get("_metadata"),
         file_path=p.get("file_path"),
-        restore_comment=p.get("restore_comment", True),
+        restore_comment=p.get("restore_comment"),
         range_=p.get("range"),
         supersede=p.get("supersede", False),
     ),
     "prepend": lambda p: do_prepend(file_id=p["file_id"], content=p["content"],
                                     metadata=p.get("_metadata"), suggest=p.get("suggest", False),
-                                    range_=p.get("range"), count=p.get("count")),
+                                    range_=p.get("range"), count=p.get("count"),
+                                    restore_comment=p.get("restore_comment")),
     "append": lambda p: do_append(
         file_id=p["file_id"], content=p["content"],
         metadata=p.get("_metadata"), tab=p.get("tab"), suggest=p.get("suggest", False),
         range_=p.get("range"), count=p.get("count"),
+        restore_comment=p.get("restore_comment"),
     ),
     "replace_text": lambda p: do_replace_text(
         file_id=p["file_id"], find=p["find"], content=p["content"],
         metadata=p.get("_metadata"), suggest=p.get("suggest", False),
         remove=p.get("remove", False), count=p.get("count"),
+        restore_comment=p.get("restore_comment"),
     ),
     "draft": lambda p: do_draft(
         to=p["to"], subject=p["subject"], content=p["content"],

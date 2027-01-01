@@ -110,8 +110,10 @@ def _edit_locked(draft_id: str, find: str, content: str, expected: int) -> DoRes
         cues["thread_id"] = draft.thread_id
     if plan.previews:
         cues["preview"] = plan.previews
-    if html_forms := [p.content_type for p in plan.parts if p.form != "verbatim"]:
+    if html_forms := [p.content_type for p in plan.parts if p.form == "html-escaped"]:
         cues["html_matched_escaped"] = ", ".join(html_forms)
+    if quote_folded := [p.content_type for p in plan.parts if p.form == "quote-folded"]:
+        cues["quote_folded"] = ", ".join(quote_folded)
     warnings: list[str] = []
     if "text/html" not in cues["edits"]:
         warnings.append("This draft has no HTML part; only the plain-text body was edited.")

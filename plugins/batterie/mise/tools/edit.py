@@ -27,6 +27,13 @@ from tools.doc_control_chars import apply_sanitise_cues, find_string_warning, sa
 from tools.doc_layout import clear_trailing_list_bullets, prepend_requests, warn_if_markdown
 from tools.doc_tabs import add_tab_with_content, get_doc_tabs_meta
 from tools.draft_replace import do_draft_replace_text
+from tools.edit_guards import (
+    guard_restore_comment,
+    is_revision_mismatch,
+    preflight_doc_count,
+    reconcile_doc_occurrences,
+    validate_count,
+)
 from tools.plain_file import plain_prepend, plain_append, plain_replace_text
 from tools.restore_point import capture_restore_point, merge_restore_cues
 from tools.sheet_edit import sheet_replace_text
@@ -97,6 +104,7 @@ def _multi_tab_insert_warning(meta: dict[str, Any], op: str) -> str | None:
     )
 
 
+@guard_restore_comment("prepend")
 def do_prepend(
     file_id: str | None = None,
     content: str | None = None,
@@ -104,6 +112,7 @@ def do_prepend(
     suggest: bool = False,
     range_: str | None = None,
     count: int | None = None,
+    restore_comment: bool | None = None,
 ) -> DoResult | dict[str, Any]:
     """Insert text at the start of a doc or plain file; on a Sheet, rows (sheet_structure)."""
     if not file_id:
@@ -123,9 +132,7 @@ def do_prepend(
         return _no_suggest_here(metadata.get("mimeType", ""), "prepend")
     if metadata and metadata.get("mimeType") != GOOGLE_DOC_MIME:
         return plain_prepend(file_id, content, metadata)
-    # Google Doc path only: insertText deletes \f and \x00 silently
-    # (mise-melaso). Plain files above keep both — their bytes go up
-    # untouched — so the transform must sit BELOW that routing.
+    # Google Doc path only: insertText deletes \f and \x00 silently (mise-melaso).
     content, cc_state = sanitise_for_insert(content)
     restore_cues = capture_restore_point(file_id)
     try:
@@ -136,6 +143,7 @@ def do_prepend(
     return merge_restore_cues(result, restore_cues)
 
 
+@guard_restore_comment("append")
 def do_append(
     file_id: str | None = None,
     content: str | None = None,
@@ -144,13 +152,9 @@ def do_append(
     tab: str | None = None,
     range_: str | None = None,
     count: int | None = None,
+    restore_comment: bool | None = None,
 ) -> DoResult | dict[str, Any]:
-    """Insert text at the end of a doc or plain file; on a Sheet, rows (sheet_structure).
-
-    With tab= (Google Docs only): the content becomes a NEW tab of that
-    title instead — the non-destructive parallel-version placement
-    (mise-wisuzu). Existing tabs are never touched.
-    """
+    """Insert text at the end of a doc or plain file; on a Sheet, rows (sheet_structure)."""
     if not file_id:
         return {"error": True, "kind": "invalid_input",
                 "message": "append requires 'file_id'"}
@@ -164,11 +168,7 @@ def do_append(
         validate_drive_id(file_id, "file_id")
     except ValueError as e:
         return {"error": True, "kind": "invalid_input", "message": str(e)}
-    # suggest= is judged BEFORE any routing branch. It used to sit after the
-    # tab branch, so do(append, tab='T', suggest=True) skipped the guard
-    # entirely and committed a REAL edit while reporting success — the exact
-    # inversion this feature exists to prevent (essayeur, mise-hupago). A guard
-    # placed after a return is not a guard.
+    # suggest= is judged BEFORE any routing branch (essayeur, mise-hupago).
     if suggest and tab is not None:
         return {
             "error": True, "kind": "invalid_input",
@@ -186,8 +186,7 @@ def do_append(
         return _append_as_tab(file_id, content, tab, metadata)
     if metadata and metadata.get("mimeType") != GOOGLE_DOC_MIME:
         return plain_append(file_id, content, metadata)
-    # Google Doc path only — see do_prepend for why this sits below the
-    # plain-file routing (mise-melaso).
+    # Google Doc path only — see do_prepend (mise-melaso).
     content, cc_state = sanitise_for_insert(content)
     restore_cues = capture_restore_point(file_id)
     try:
@@ -277,6 +276,7 @@ def _append_as_tab(
     return merge_restore_cues(result, restore_cues)
 
 
+@guard_restore_comment("replace_text")
 def do_replace_text(
     file_id: str | None = None,
     find: str | None = None,
@@ -285,20 +285,14 @@ def do_replace_text(
     suggest: bool = False,
     remove: bool = False,
     count: int | None = None,
+    restore_comment: bool | None = None,
 ) -> DoResult | dict[str, Any]:
-    """Find and replace all occurrences of text in a document or plain file.
-
-    remove=True deletes every match: the explicit route, because some MCP
-    clients (Claude Code among them) drop a content='' argument, and an
-    omitted content must refuse rather than delete (mise-necizu).
-
-    A Gmail draft id (r + digits) routes to the surgical draft edit
-    (tools/draft_replace.py): exact-count guarded, draft-only, never sends.
-    count= belongs to that path alone (mise-en-space-gujuku).
-    """
+    """Find and replace occurrences of text in a Doc, Form, Sheet, plain file or Gmail draft."""
     if not file_id:
         return {"error": True, "kind": "invalid_input",
                 "message": "replace_text requires 'file_id'"}
+    if err := validate_count(count):
+        return err
     if not find:
         return {"error": True, "kind": "invalid_input",
                 "message": "replace_text requires 'find'"}
@@ -322,11 +316,6 @@ def do_replace_text(
                     "message": "suggest=True applies to Google Docs; a Gmail draft has no "
                                "tracked changes. Drop suggest= to edit the draft directly."}
         return do_draft_replace_text(file_id, find, content, count)
-    if count is not None:
-        return {"error": True, "kind": "invalid_input",
-                "message": "count= guards replace_text on a Gmail draft (file_id r + digits). "
-                           "On Docs, Sheets and files replace_text changes every match; "
-                           "occurrences_changed reports how many. Nothing was written."}
     try:
         validate_drive_id(file_id, "file_id")
     except ValueError as e:
@@ -334,31 +323,37 @@ def do_replace_text(
     if suggest and metadata and metadata.get("mimeType") != GOOGLE_DOC_MIME:
         return _no_suggest_here(metadata.get("mimeType", ""), "replace_text")
     if metadata and metadata.get("mimeType") == GOOGLE_SHEET_MIME:
-        return sheet_replace_text(file_id, find, content, metadata)
+        return sheet_replace_text(file_id, find, content, metadata, count=count)
     if metadata and metadata.get("mimeType") == GOOGLE_FORM_MIME:
-        return form_replace_text(file_id, find, content, metadata)
+        return form_replace_text(file_id, find, content, metadata, count=count)
     if metadata and metadata.get("mimeType") != GOOGLE_DOC_MIME:
-        return plain_replace_text(file_id, find, content, metadata)
-    # Google Doc path only (mise-melaso). The replacement text rides
-    # replaceAllText, which eats \f and \x00 exactly as insertText does;
-    # and a `find` carrying either can never match, because no Doc can hold
-    # them — worth saying before the caller reads a 0-occurrence no-op as
-    # "that text isn't in the document".
+        return plain_replace_text(file_id, find, content, metadata, count=count)
+    # Google Doc path: pre-flight count=N before capture_restore_point so a
+    # refusal writes nothing and makes no extra Drive call (mise-kidama).
+    preflight: dict[str, Any] | None = None
+    if count is not None:
+        preflight, err = preflight_doc_count(get_sync_client, file_id, find, count, suggest=suggest)
+        if err is not None:
+            return err
     find_warning = find_string_warning(find)
     content, cc_state = sanitise_for_insert(content)
     restore_cues = capture_restore_point(file_id)
     try:
-        result = _replace_text(file_id, find, content, suggest)
+        result = _replace_text(file_id, find, content, suggest, preflight=preflight)
     except MiseError as e:
+        if preflight and is_revision_mismatch(e):
+            return {
+                "error": True, "kind": "conflict",
+                "message": (
+                    f"Document '{preflight['title']}' was edited between counting matches "
+                    "and writing (revision mismatch). Re-fetch and retry. Nothing was written."
+                ),
+            }
         return {"error": True, "kind": e.kind.value, "message": e.message}
     if isinstance(result, DoResult):
         apply_sanitise_cues(result.cues, cc_state)
         if find_warning:
             result.cues.setdefault("warnings", []).append(find_warning)
-    # A no-op edit creates no revision, so the anchor captured above still points
-    # at the LIVE document — accurate, but indistinguishable from the anchor of an
-    # edit that landed, which is exactly the false reassurance nacolu is about.
-    # Capture warnings stay: a failed read is still worth saying.
     if isinstance(result, DoResult) and result.cues.get("occurrences_changed") == 0:
         restore_cues.pop("restore_point", None)
     return merge_restore_cues(result, restore_cues)
@@ -423,10 +418,16 @@ def _append(file_id: str, text: str, suggest: bool = False) -> DoResult:
 
 # Not idempotent: a replacement containing its find text grows on every repeat
 @with_retry(max_attempts=3, delay_ms=1000, idempotent=False)
-def _replace_text(file_id: str, find: str, replace: str, suggest: bool = False) -> DoResult:
+def _replace_text(
+    file_id: str,
+    find: str,
+    replace: str,
+    suggest: bool = False,
+    preflight: dict[str, Any] | None = None,
+) -> DoResult:
     """Replace all occurrences via replaceAllText."""
     client = get_sync_client()
-    meta = _get_doc_meta(client, file_id)
+    meta = preflight if preflight is not None else _get_doc_meta(client, file_id)
 
     body: dict[str, Any] = {"requests": [{
         "replaceAllText": {
@@ -434,13 +435,19 @@ def _replace_text(file_id: str, find: str, replace: str, suggest: bool = False) 
             "replaceText": replace,
         },
     }]}
-    if suggest:
-        body["writeControl"] = suggest_write_control()
+    write_control: dict[str, Any] = suggest_write_control() if suggest else {}
+    if preflight and preflight.get("revision_id"):
+        write_control["requiredRevisionId"] = preflight["revision_id"]
+    if write_control:
+        body["writeControl"] = write_control
     result = client.post_json(f"{_DOCS_API}/{file_id}:batchUpdate", json_body=body)
 
-    # Extract replacement count from response
     replies = result.get("replies", [{}])
-    occurrences = replies[0].get("replaceAllText", {}).get("occurrencesChanged", 0) if replies else 0
+    raw_occurrences = replies[0].get("replaceAllText", {}).get("occurrencesChanged", 0) if replies else 0
+    tab_titles = meta.get("tab_titles") or []
+    occurrences, api_overcount, count_disagreement_warning = reconcile_doc_occurrences(
+        raw_occurrences, tab_titles, preflight,
+    )
     if not suggest and occurrences > 0 and "\n" in replace:
         clear_trailing_list_bullets(client, file_id, replace)
 
@@ -449,12 +456,12 @@ def _replace_text(file_id: str, find: str, replace: str, suggest: bool = False) 
         "replace": replace,
         "occurrences_changed": occurrences,
     }
+    if api_overcount is not None:
+        cues["api_occurrences_reported"] = api_overcount
+    if count_disagreement_warning:
+        cues.setdefault("warnings", []).append(count_disagreement_warning)
     if occurrences == 0:
         if suggest:
-            # Under suggest= a no-match is not a cue, it is a LIE waiting to be
-            # believed: the caller has been told an edit is sitting in the
-            # document awaiting review, and nothing exists at all. Raise, and
-            # name the commonest cause on a Word-imported doc (mise-hupago).
             raise MiseError(
                 ErrorKind.INVALID_INPUT,
                 f"suggest=True found no occurrences of {find!r}, so NO suggestion "
@@ -464,17 +471,9 @@ def _replace_text(file_id: str, find: str, replace: str, suggest: bool = False) 
                 + f" {_DIRECT}",
                 details={"occurrences_changed": 0, "suggested": False},
             )
-        # Docs only: content.md is a *rendering*, so its markers aren't document
-        # text. A plain .md file or a sheet cell holds them literally, which is
-        # why the sibling paths take the bare warning.
         cues["warning"] = NO_MATCH_WARNING + markdown_marker_hint(find)
     if suggest:
         cues.update(_suggest_cues(result, "replace_text"))
-    # replaceAllText with no tabsCriteria applies to ALL tabs (discovery rev
-    # 20260817; verified live on a 2-tab doc, essayeur 2026-08-24). On a
-    # multi-tab doc that must be disclosed, not silent — a redraft tab
-    # placed beside a live draft shares most of its strings with it.
-    tab_titles = meta.get("tab_titles") or []
     if occurrences > 0 and len(tab_titles) > 1:
         names = ", ".join(repr(t) for t in tab_titles[:5])
         cues.setdefault("warnings", []).append(

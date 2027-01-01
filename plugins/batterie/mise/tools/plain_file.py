@@ -19,6 +19,7 @@ from adapters.drive import (
 from models import DoResult
 from retry import with_retry
 from tools.common import NO_MATCH_WARNING, resolve_source as _resolve_source
+from tools.edit_guards import count_mismatch_error
 from tools.fetch.drive_restricted import restriction_message
 from workspace.manager import deposit_lock_for_source
 
@@ -186,6 +187,7 @@ def plain_replace_text(
     find: str,
     replace: str,
     metadata: dict[str, Any],
+    count: int | None = None,
 ) -> DoResult | dict[str, Any]:
     """Find and replace text in a plain file via download-modify-upload."""
     if err := _reject_google_native(metadata):
@@ -200,8 +202,10 @@ def plain_replace_text(
     raw = download_file_content(file_id)
     text = _decode_content(raw, metadata.get("name", ""))
 
-    count = text.count(find)
-    if count == 0:
+    found = text.count(find)
+    if count is not None and found != count:
+        return count_mismatch_error(count, found, find, target="file")
+    if found == 0:
         return _make_result(file_id, metadata, "replace_text", {
             "find": find,
             "replace": replace,
@@ -215,7 +219,7 @@ def plain_replace_text(
     cues: dict[str, Any] = {
         "find": find,
         "replace": replace,
-        "occurrences_changed": count,
+        "occurrences_changed": found,
     }
     warning = _size_warning(metadata)
     if warning:

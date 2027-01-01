@@ -310,7 +310,7 @@ def do(
     comment_id: str | None = None,
     action: str | None = None,
     force: bool = False,
-    restore_comment: bool = True,
+    restore_comment: bool | None = None,
     supersede: bool = False,
     range: str | None = None,  # noqa: A002 — MCP property name; A1 notation for Sheets
     tab: str | None = None,
@@ -337,7 +337,7 @@ def do(
         ("source", source), ("file_path", file_path), ("page_setup", page_setup), ("find", find), ("to", to), ("subject", subject),
         ("cc", cc), ("label", label), ("role", role), ("expires", expires), ("remove", remove),
         ("reply_all", reply_all), ("confirm", confirm),
-        ("comment_id", comment_id), ("action", action), ("force", force),
+        ("comment_id", comment_id), ("action", action), ("force", force), ("restore_comment", restore_comment),
         ("supersede", supersede), ("range", range), ("tab", tab), ("anchor", anchor), ("suggest", suggest), ("quote", quote),
         ("attendees", attendees), ("optional_attendees", optional_attendees), ("time_min", time_min), ("time_max", time_max),
         ("location", location), ("meet", meet), ("recurrence", recurrence),
@@ -345,10 +345,8 @@ def do(
         ("properties", properties), ("color", color),
         ("visibility", visibility), ("transparency", transparency), ("count", count), ("guests_can_modify", guests_can_modify),
     ]:
-        if v is not None and (v is not False or k in ("meet", "guests_can_modify")):  # False is an instruction (mise-tijeko)
+        if v is not None and (v is not False or k in ("meet", "guests_can_modify", "restore_comment")):  # False is an instruction (mise-tijeko)
             call_params[k] = v
-    if restore_comment is False:
-        call_params["restore_comment"] = False
     if content is not None:
         call_params["content_len"] = len(content)
 

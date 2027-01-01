@@ -203,31 +203,37 @@ def find_docx_hidden_runs(document_xml: bytes) -> list[tuple[str, str]]:
 def scrub_docx_hidden_text(
     markdown: str, document_xml: bytes,
 ) -> tuple[str, dict[str, int], str | None]:
-    """Strip mechanically invisible Word XML runs from exported markdown.
+    """Flag mechanically invisible Word XML runs without cutting exported markdown.
 
-    Returns (cleaned_markdown, stripped_counts, warning_or_none).
+    Drive's markdown export carries no position mapping back to word/document.xml,
+    and table-cell/paragraph/style shading lives outside <w:rPr>, so deleting
+    hidden runs by text match corrupts visible numbers and words (e.g. a white
+    "1" badge turns "Total 11,210" into "Total ,20"). Keep markdown intact and
+    warn loudly with what was found instead.
+
+    Returns (markdown_unchanged, counts, warning_or_none).
     """
     runs = find_docx_hidden_runs(document_xml)
     if not runs:
         return markdown, {}, None
 
     counts: dict[str, int] = {}
-    chars_stripped = 0
-    cleaned = markdown
+    chars_found = 0
+    previews: list[str] = []
     for reason, text in runs:
         counts[reason] = counts.get(reason, 0) + 1
-        chars_stripped += len(text)
-        tokens = text.split()
-        if tokens:
-            pat = re.compile(r"\s+".join(re.escape(t) for t in tokens))
-            cleaned = pat.sub("", cleaned)
+        chars_found += len(text)
+        if len(previews) < 3:
+            snippet = text if len(text) <= 60 else text[:57] + "..."
+            previews.append(f"{reason.replace('_', ' ')}: {snippet!r}")
 
-    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
-    stripped = {**counts, "total_runs": len(runs), "chars_stripped": chars_stripped}
+    found = {**counts, "total_runs": len(runs), "chars_stripped": chars_found}
     parts = [f"{v} {k.replace('_', ' ')}" for k, v in counts.items()]
+    extra = f" (+{len(runs) - len(previews)} more)" if len(runs) > len(previews) else ""
     warning = (
-        f"Stripped {len(runs)} hidden text run(s) from .docx ({', '.join(parts)}; "
-        f"{chars_stripped} chars removed) — mechanically invisible text is omitted "
-        "from content.md as a prompt-injection control."
+        f"Found {len(runs)} hidden text run(s) in .docx ({', '.join(parts)}; "
+        f"{chars_found} chars; {', '.join(previews)}{extra}) — left untouched in "
+        "content.md rather than deleting by text match (which corrupts visible "
+        "numbers and words); treat mechanically hidden text as untrusted."
     )
-    return cleaned, stripped, warning
+    return markdown, found, warning

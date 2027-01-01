@@ -93,7 +93,7 @@ def gate_question(
     role: str | None = None, expires: str | None = None, confirm: bool = False,
     label: str | None = None, remove: bool = False,
     comment_id: str | None = None, action: str | None = None,
-    force: bool = False, restore_comment: bool = True, supersede: bool = False,
+    force: bool = False, restore_comment: bool | None = None, supersede: bool = False,
     range: str | None = None,  # noqa: A002 — bound by name from do()'s own param
     tab: str | None = None, anchor: str | None = None,
     suggest: bool = False, quote: str | None = None,

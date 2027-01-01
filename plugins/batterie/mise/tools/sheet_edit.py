@@ -311,18 +311,31 @@ def sheet_replace_text(
     find: str,
     replace: str,
     metadata: dict[str, Any],
+    count: int | None = None,
 ) -> DoResult | dict[str, Any]:
     """Literal find/replace across all tabs' cell values."""
+    if count is not None:
+        return {
+            "error": True,
+            "kind": "invalid_input",
+            "message": (
+                "count= is not supported on Google Sheets — Sheets' findReplace API has no "
+                "pre-write dry run or revision guard (writeControl is ignored), and "
+                "formula-cell exclusion cannot be counted reliably without downloading every tab. "
+                "Use overwrite with range='Tab!A1:B2' for a targeted edit, or drop count= to "
+                "replace every match across all tabs. Nothing was written."
+            ),
+        }
     try:
-        count = find_replace_cells(file_id, find, replace)
+        changed = find_replace_cells(file_id, find, replace)
     except MiseError as e:
         return {"error": True, "kind": e.kind.value, "message": e.message}
 
     cues: dict[str, Any] = {
         "find": find,
         "replace": replace,
-        "occurrences_changed": count,
+        "occurrences_changed": changed,
     }
-    if count == 0:
+    if changed == 0:
         cues["warning"] = NO_MATCH_WARNING
     return sheet_result(file_id, metadata, "replace_text", cues)

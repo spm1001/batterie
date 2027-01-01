@@ -47,7 +47,7 @@ def do_overwrite(
     base_path: str | None = None,
     metadata: dict[str, Any] | None = None,
     file_path: str | None = None,
-    restore_comment: bool = True,
+    restore_comment: bool | None = None,
     range_: str | None = None,
     supersede: bool = False,
 ) -> DoResult | dict[str, Any]:
@@ -260,7 +260,7 @@ def do_overwrite(
     # Pre-edit restore point (Google Doc path only — we're past all other
     # routing). Overwrite replaces the doc wholesale, so it also gets the
     # UI-visible marker comment unless opted out. Captured BEFORE the write.
-    restore_cues = capture_restore_point(file_id, comment=restore_comment)
+    restore_cues = capture_restore_point(file_id, comment=restore_comment is not False)
 
     try:
         result = _overwrite_doc(file_id, content, title=title)  # type: ignore[arg-type]
